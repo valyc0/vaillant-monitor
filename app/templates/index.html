@@ -271,6 +271,7 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 let historyPeriod = "day";
 let lastHistory = null;
 let resizeTimer = null;
+let quotaResetAt = null;
 
 function getJson(url) {
     return fetch(url, { cache: "no-store" }).then(response => {
@@ -319,9 +320,27 @@ function formatHumidity(value) {
     return Math.round(Number(value)) + " %";
 }
 
+function formatCountdown(ms) {
+    const total = Math.max(0, Math.ceil(ms / 1000));
+    const minutes = Math.floor(total / 60);
+    const seconds = total % 60;
+    if (minutes === 0) return seconds + "s";
+    return minutes + "m " + String(seconds).padStart(2, "0") + "s";
+}
+
+function updateQuotaCountdown() {
+    const el = document.getElementById("quota-countdown");
+    if (!el || quotaResetAt === null) return;
+    const remaining = quotaResetAt - Date.now();
+    el.textContent = remaining > 0
+        ? formatCountdown(remaining)
+        : "in attesa del prossimo controllo";
+}
+
 function setStatus(st) {
     const el = document.getElementById("status");
     if (st.connected) {
+        quotaResetAt = null;
         el.className = "status ok";
         const strategy = st.strategy === "explicit"
             ? "fiamma/bruciatore (diretto)"
@@ -338,8 +357,22 @@ function setStatus(st) {
         }
     } else {
         el.className = "status error";
-        el.textContent = "Problema di connessione: " +
-            (st.last_error || "in attesa del primo controllo");
+        const error = st.last_error || "in attesa del primo controllo";
+        const quota = error.match(/replenished in\s+(\d+):(\d{2}):(\d{2})/i);
+        if (quota) {
+            const seconds = Number(quota[1]) * 3600 +
+                Number(quota[2]) * 60 + Number(quota[3]);
+            const checkedAt = st.last_check ? new Date(st.last_check).getTime() : Date.now();
+            quotaResetAt = checkedAt + seconds * 1000;
+            el.innerHTML = "Quota Vaillant esaurita &middot; ripristino tra " +
+                "<strong id='quota-countdown'></strong>" +
+                "<div class='detail'>Ultimo controllo: " +
+                escapeHtml(localDateTime(st.last_check, st.timezone)) + "</div>";
+            updateQuotaCountdown();
+        } else {
+            quotaResetAt = null;
+            el.textContent = "Problema di connessione: " + error;
+        }
     }
 }
 
@@ -688,6 +721,7 @@ window.addEventListener("resize", () => {
     await Promise.all([refresh(), loadHistory()]);
     setInterval(refresh, 30000);
     setInterval(loadHistory, 60000);
+    setInterval(updateQuotaCountdown, 1000);
 })();
 </script>
 </body>
