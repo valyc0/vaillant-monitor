@@ -10,6 +10,7 @@ Nata per una caldaia **Vaillant ecoTEC intro**, funziona con gli impianti suppor
 - Storico delle accensioni con inizio, fine e durata.
 - Conteggio accensioni, tempo totale e durata media della giornata.
 - Campionamenti di temperatura esterna, temperatura interna e umidità interna.
+- Snapshot completo dei dati restituiti dall'API a ogni polling (JSON compresso in SQLite).
 - Dashboard mobile-friendly con:
   - grafico delle temperature interna/esterna;
   - barre del tempo di accensione;
@@ -33,7 +34,9 @@ API myVAILLANT
                                           Dashboard web / API JSON
 ```
 
-Ogni controllo salva uno stato e un campionamento. Quando il bruciatore passa da OFF a ON viene aperto un evento; al passaggio ON -> OFF l'evento viene chiuso e ne viene calcolata la durata.
+Ogni controllo salva uno stato, un campionamento e uno snapshot completo. Quando il bruciatore passa da OFF a ON viene aperto un evento; al passaggio ON -> OFF l'evento viene chiuso e ne viene calcolata la durata.
+
+Ogni polling legge i dati base necessari a bruciatore e temperature. La sessione myPyllant viene riutilizzata tra i polling: il login avviene solo alla scadenza del token, mentre case, timezone e control identifier restano in cache. Il polling base scende così a circa 2 chiamate API per ciclo. Ogni `FULL_DATA_INTERVAL` secondi (default un'ora) vengono richiesti anche i dati opzionali disponibili (stato connessione, codici diagnostici, RTS, MPC, energy management, EEBUS, Ambisense) per arricchire lo snapshot. Se una di queste chiamate non è supportata o fallisce, l'app ripiega automaticamente sulla lettura base senza interrompere il monitoraggio.
 
 Lo storico parte dal primo avvio: non viene recuperato retroattivamente da Vaillant.
 
@@ -69,7 +72,7 @@ Lo storico parte dal primo avvio: non viene recuperato retroattivamente da Vaill
    docker compose up -d --build
    ```
 
-3. Apri la dashboard su [http://localhost:8080](http://localhost:8080) (o sulla porta impostata in `WEB_PORT`).
+3. Apri la dashboard su [http://localhost:8099](http://localhost:8099) (o sulla porta impostata in `WEB_PORT`).
 
 Per fermare il servizio:
 
@@ -90,12 +93,13 @@ Tutte le variabili si trovano in `.env` (parti da `.env.example`).
 | `VAILLANT_BRAND` | `vaillant` | Brand dell'impianto. |
 | `VAILLANT_COUNTRY` | `italy` | Paese dell'account. |
 | `POLL_INTERVAL` | `300` | Secondi tra due controlli. Minimo 10. |
+| `FULL_DATA_INTERVAL` | `3600` | Secondi tra due letture complete dei dati opzionali. Minimo 60. |
 | `TIMEZONE` | `Europe/Rome` | Fuso orario usato da UI, aggregazioni e container. |
 | `DATABASE_PATH` | `/data/vaillant.db` | Percorso del database dentro il container. |
 | `BURNER_MODE` | `auto` | Strategia di rilevamento del bruciatore. Vedi sotto. |
 | `DERIVE_COOLING` | `false` | Se `true`, considera accensione anche la richiesta di raffrescamento. |
 | `API_TIMEOUT` | `120` | Timeout in secondi per ogni chiamata a Vaillant. Minimo 5. |
-| `WEB_PORT` | `8080` | Porta esposta sul host. |
+| `WEB_PORT` | `8099` | Porta esposta sul host. La porta interna del container resta `8080`. |
 | `PUID` / `PGID` | `1000` | UID/GID usati dal processo nel container e proprietari di `./data`. |
 | `LOG_LEVEL` | `INFO` | Livello dei log (`DEBUG`, `INFO`, `WARNING`, `ERROR`). |
 
@@ -112,10 +116,10 @@ Quando lo stato è derivato, la dashboard mostra un avviso: la richiesta di calo
 Per verificare quali campi sono stati trovati sul proprio impianto:
 
 ```bash
-curl http://localhost:8080/api/diagnostics
+curl http://localhost:8099/api/diagnostics
 ```
 
-La sezione `Diagnostica` nella dashboard mostra gli stessi dati in forma leggibile.
+La sezione `Diagnostica` nella dashboard mostra gli stessi dati in forma leggibile, insieme all'ultimo snapshot completo dell'API (`latest_snapshot`).
 
 ## Dashboard e API
 
@@ -131,19 +135,23 @@ Endpoint JSON:
 | `GET /api/samples?limit=100` | Ultimi campionamenti climatici. |
 | `GET /api/history?period=day` | Serie aggregata per i grafici. Periodi: `hour`, `day`, `week`, `month`, `year`. |
 | `GET /api/daily?days=14` | Aggregazione giornaliera classica (1-90 giorni). |
-| `GET /api/diagnostics` | Dati diagnostici sui campi Vaillant rilevati. |
+| `GET /api/diagnostics` | Dati diagnostici sui campi Vaillant rilevati e ultimo snapshot completo. |
+| `GET /api/snapshots?limit=20` | Snapshot completi salvati, dal più recente. |
+| `GET /api/snapshots/latest` | Ultimo snapshot completo. |
 | `GET /api/health` | Healthcheck usato anche da Docker. |
 
 Esempio:
 
 ```bash
-curl "http://localhost:8080/api/history?period=week"
+curl "http://localhost:8099/api/history?period=week"
 ```
 
 ## Dati e persistenza
 
 - Database SQLite: `./data/vaillant.db` sul host, `/data/vaillant.db` nel container.
-- Tabelle principali: `events`, `state`, `samples`, `metadata`.
+- Tabelle principali: `events`, `state`, `samples`, `snapshots`, `metadata`.
+- Ogni polling salva in `snapshots` il payload di `System.prepare_dict()`: impianto, zone, circuiti, ACS e dispositivi. Ogni `FULL_DATA_INTERVAL` secondi lo snapshot include anche i dati opzionali disponibili (RTS/MPC, energy management, EEBUS, diagnostica e stato connessione).
+- Il payload JSON viene compresso con gzip prima di essere scritto (per questo impianto circa 3 KB per snapshot).
 - Lo schema viene creato automaticamente al primo avvio e migrato in modo automatico se necessario.
 - `./data` e `.env` sono esclusi da Git.
 
@@ -214,7 +222,7 @@ Verifica anche credenziali, accesso all'account myVAILLANT e connettività verso
 
 - Lo storico inizia dal primo avvio: attendi almeno un paio di cicli di polling.
 - Con `BURNER_MODE=derived` o `auto` senza campo esplicito, le accensioni vengono dedotte dalla richiesta di calore.
-- Controlla `/api/diagnostics` per vedere strategia e campi rilevati.
+- Controlla `/api/diagnostics` per vedere strategia, campi rilevati e ultimo snapshot completo.
 - Se la caldaia è in standby e non c'è richiesta di calore, è normale non vedere eventi.
 
 ### Permessi su `./data`
@@ -247,6 +255,7 @@ Cambia `WEB_PORT` in `.env` e riavvia:
 - `.env` contiene le credenziali myVAILLANT: non committarlo e non condividerlo.
 - L'applicazione è in sola lettura verso Vaillant: non invia comandi alla caldaia.
 - Dashboard e API **non hanno autenticazione**. Se esposte oltre la rete locale, mettile dietro un reverse proxy con autenticazione o limita l'accesso con firewall/VPN.
+- Gli snapshot contengono dati dettagliati dell'impianto (dispositivi, seriali, configurazione, eventuale indirizzo della casa): trattali come dati sensibili.
 - Il container gira come utente non-root, con `no-new-privileges` e tutte le capabilities rimosse.
 
 ## Limiti
@@ -254,4 +263,5 @@ Cambia `WEB_PORT` in `.env` e riavvia:
 - Lo storico non è retroattivo: dipende da quando l'applicazione è in esecuzione.
 - La precisione delle durate è limitata da `POLL_INTERVAL`.
 - Il rilevamento derivato può sovrastimare o sottostimare le accensioni reali.
-- L'API myVAILLANT può avere limiti di frequenza: non impostare intervalli troppo bassi.
+- L'API myVAILLANT può avere limiti di frequenza: non impostare `POLL_INTERVAL` o `FULL_DATA_INTERVAL` troppo bassi.
+- Gli snapshot completi crescono nel tempo. Il payload è compresso, ma non è prevista una retention automatica: per ridurre lo spazio si può svuotare la tabella `snapshots` o eliminare il database.

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from datetime import datetime, timedelta, timezone
 from enum import Enum
 from typing import Any, Iterator
 
@@ -315,23 +316,144 @@ def detect_state(
         "climate": diagnostics["climate"],
         "system": diagnostics["system"],
         "diagnostics": diagnostics,
+        "snapshot": document,
     }
 
 
-async def read_burner(settings: Settings) -> dict:
-    if not settings.username or not settings.password:
-        raise RuntimeError(
-            "VAILLANT_USERNAME e VAILLANT_PASSWORD devono essere impostate."
+async def _first_system(
+    api: MyPyllantAPI, full: bool, homes: list | None = None
+) -> System | None:
+    kwargs = {}
+    if full:
+        kwargs = {
+            "include_connection_status": True,
+            "include_diagnostic_trouble_codes": True,
+            "include_rts": True,
+            "include_mpc": True,
+            "include_ambisense_rooms": True,
+            "include_energy_management": True,
+            "include_eebus": True,
+            "include_ambisense_capability": True,
+        }
+    async for system in api.get_systems(homes=homes, **kwargs):
+        return system
+    return None
+
+
+class VaillantClient:
+    """Sessione myPyllant persistente, con cache di case e token."""
+
+    def __init__(self, settings: Settings, api_factory=MyPyllantAPI) -> None:
+        self.settings = settings
+        self._api_factory = api_factory
+        self._api: MyPyllantAPI | None = None
+        self._homes: list | None = None
+
+    async def close(self) -> None:
+        api, self._api = self._api, None
+        self._homes = None
+        if api is not None and not api.aiohttp_session.closed:
+            await api.aiohttp_session.close()
+
+    async def _login(self) -> None:
+        await self.close()
+        api = self._api_factory(
+            self.settings.username,
+            self.settings.password,
+            self.settings.brand,
+            self.settings.country,
+        )
+        try:
+            await api.login()
+        except Exception:
+            if not api.aiohttp_session.closed:
+                await api.aiohttp_session.close()
+            raise
+        self._api = api
+
+    def _token_expiring(self) -> bool:
+        if self._api is None or self._api.oauth_session_expires is None:
+            return True
+        return self._api.oauth_session_expires <= (
+            datetime.now(timezone.utc) + timedelta(seconds=60)
         )
 
-    async with MyPyllantAPI(
-        settings.username,
-        settings.password,
-        settings.brand,
-        settings.country,
-    ) as api:
-        async for system in api.get_systems():
-            logger.debug("Impianto Vaillant trovato: %s", system.id)
-            return detect_state(system, settings.burner_mode, settings.derive_cooling)
+    async def _ensure_session(self) -> None:
+        if self._api is None or self._api.aiohttp_session.closed:
+            await self._login()
+            return
+        if self._token_expiring():
+            try:
+                await self._api.refresh_token()
+            except Exception:
+                logger.warning(
+                    "Refresh sessione Vaillant fallito, nuovo login", exc_info=True
+                )
+                await self._login()
 
-    raise RuntimeError("Nessun impianto Vaillant trovato per questo account.")
+    async def _get_homes(self) -> list:
+        await self._ensure_session()
+        assert self._api is not None
+        if self._homes is None:
+            self._homes = [home async for home in self._api.get_homes()]
+            logger.debug("Case Vaillant in cache: %s", len(self._homes))
+        return self._homes
+
+    async def _first_system(self, full: bool) -> System | None:
+        api = self._api
+        assert api is not None
+        homes = await self._get_homes()
+        system = await _first_system(api, full=full, homes=homes)
+        if system is None:
+            self._homes = None
+        return system
+
+    async def _fetch_system(self, full: bool) -> System | None:
+        for attempt in range(2):
+            await self._ensure_session()
+            try:
+                return await self._first_system(full)
+            except Exception as exc:
+                status = getattr(exc, "status", None)
+                if attempt == 0 and status == 401:
+                    logger.warning("Sessione Vaillant scaduta, nuovo login")
+                    await self._login()
+                    continue
+                raise
+        return None
+
+    async def get_status(self, full: bool = False) -> dict:
+        if not self.settings.username or not self.settings.password:
+            raise RuntimeError(
+                "VAILLANT_USERNAME e VAILLANT_PASSWORD devono essere impostate."
+            )
+
+        system = None
+        if full:
+            try:
+                system = await self._fetch_system(full=True)
+            except Exception as exc:
+                message = str(exc).lower()
+                if getattr(exc, "status", None) == 403 and "quota" in message:
+                    raise
+                logger.warning(
+                    "Dati estesi Vaillant non disponibili, uso la lettura base: %s",
+                    exc,
+                )
+        if system is None:
+            system = await self._fetch_system(full=False)
+        if system is not None:
+            logger.debug("Impianto Vaillant trovato: %s", system.id)
+            return detect_state(
+                system, self.settings.burner_mode, self.settings.derive_cooling
+            )
+
+        raise RuntimeError("Nessun impianto Vaillant trovato per questo account.")
+
+
+async def read_burner(settings: Settings, full: bool = False) -> dict:
+    client = VaillantClient(settings)
+    try:
+        return await client.get_status(full=full)
+    finally:
+        await client.close()

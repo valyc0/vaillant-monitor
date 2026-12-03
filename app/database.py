@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import gzip
+import json
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime
@@ -76,6 +78,24 @@ class Database:
                 """
             )
             self._migrate_samples(db)
+            db.execute(
+                """
+                CREATE TABLE IF NOT EXISTS snapshots (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    captured_at TEXT NOT NULL,
+                    system_id TEXT,
+                    burner_on INTEGER NOT NULL,
+                    strategy TEXT,
+                    payload BLOB NOT NULL
+                )
+                """
+            )
+            db.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_snapshots_captured_at
+                ON snapshots(captured_at)
+                """
+            )
             db.execute(
                 """
                 CREATE TABLE IF NOT EXISTS metadata (
@@ -159,6 +179,64 @@ class Database:
     def count_samples(self) -> int:
         with self.connect() as db:
             row = db.execute("SELECT COUNT(*) AS count FROM samples").fetchone()
+            return int(row["count"])
+
+    def record_snapshot(
+        self,
+        timestamp: datetime,
+        system_id: str | None,
+        on: bool,
+        strategy: str | None,
+        payload: dict,
+    ) -> None:
+        encoded = json.dumps(
+            payload, default=str, ensure_ascii=False, separators=(",", ":")
+        ).encode("utf-8")
+        compressed = gzip.compress(encoded, compresslevel=9)
+        with self.connect() as db:
+            db.execute(
+                """
+                INSERT INTO snapshots(
+                    captured_at, system_id, burner_on, strategy, payload
+                )
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (to_iso(timestamp), system_id, int(on), strategy, compressed),
+            )
+
+    @staticmethod
+    def _snapshot_dict(row: sqlite3.Row) -> dict:
+        payload = json.loads(
+            gzip.decompress(row["payload"]).decode("utf-8")
+        )
+        return {
+            "id": row["id"],
+            "captured_at": row["captured_at"],
+            "system_id": row["system_id"],
+            "burner_on": bool(row["burner_on"]),
+            "strategy": row["strategy"],
+            "payload": payload,
+        }
+
+    def get_snapshots(self, limit: int = 20) -> list[dict]:
+        with self.connect() as db:
+            rows = db.execute(
+                """
+                SELECT * FROM snapshots
+                ORDER BY captured_at DESC, id DESC
+                LIMIT ?
+                """,
+                (limit,),
+            ).fetchall()
+            return [self._snapshot_dict(row) for row in rows]
+
+    def get_latest_snapshot(self) -> dict | None:
+        snapshots = self.get_snapshots(1)
+        return snapshots[0] if snapshots else None
+
+    def count_snapshots(self) -> int:
+        with self.connect() as db:
+            row = db.execute("SELECT COUNT(*) AS count FROM snapshots").fetchone()
             return int(row["count"])
 
     def get_state(self) -> dict | None:

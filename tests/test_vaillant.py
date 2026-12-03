@@ -1,9 +1,12 @@
+import asyncio
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
 from myPyllant.enums import CircuitState, EnergyManagerState, ZoneHeatingState
 
 from app.vaillant import (
+    VaillantClient,
     detect_derived,
     detect_state,
     extract_climate,
@@ -140,6 +143,14 @@ def test_extract_climate_without_zones():
     assert climate["indoor_humidity"] is None
 
 
+def test_detect_state_includes_full_snapshot():
+    document = {"burner_state": "OFF", "zones": [{"name": "Casa"}]}
+    result = detect_state(
+        fake_system(prepare_dict=lambda: document), "auto", derive_cooling=False
+    )
+    assert result["snapshot"] == document
+
+
 def test_detect_state_includes_climate():
     system = fake_system(
         prepare_dict=lambda: {"burner_state": "OFF"},
@@ -157,3 +168,90 @@ def test_detect_state_includes_climate():
     assert result["climate"]["outdoor_temperature"] == 7.0
     assert result["climate"]["indoor_temperature"] == 19.5
     assert result["climate"]["indoor_humidity"] == 45.0
+
+
+class FakeSession:
+    closed = False
+
+    async def close(self):
+        self.closed = True
+
+
+class FakeAPI:
+    def __init__(self, *_args, **_kwargs):
+        self.aiohttp_session = FakeSession()
+        self.oauth_session_expires = datetime.now(timezone.utc) + timedelta(hours=1)
+        self.login_count = 0
+        self.refresh_count = 0
+        self.homes_count = 0
+        self.systems_calls = []
+
+    async def login(self):
+        self.login_count += 1
+
+    async def refresh_token(self):
+        self.refresh_count += 1
+        self.oauth_session_expires = datetime.now(timezone.utc) + timedelta(hours=1)
+
+    async def get_homes(self):
+        self.homes_count += 1
+        yield SimpleNamespace(system_id="system-1", timezone=timezone.utc)
+
+    async def get_systems(self, homes=None, **kwargs):
+        self.systems_calls.append((homes, kwargs))
+        yield fake_system(prepare_dict=lambda: {"burner_state": "ON"})
+
+
+def client_settings():
+    return SimpleNamespace(
+        username="user",
+        password="pass",
+        brand="vaillant",
+        country="italy",
+        burner_mode="auto",
+        derive_cooling=False,
+    )
+
+
+def test_client_reuses_login_and_caches_homes():
+    api = FakeAPI()
+    client = VaillantClient(client_settings(), api_factory=lambda *a, **k: api)
+
+    async def run():
+        first = await client.get_status()
+        second = await client.get_status()
+        await client.close()
+        return first, second
+
+    first, second = asyncio.run(run())
+
+    assert first["on"] is True
+    assert second["on"] is True
+    assert api.login_count == 1
+    assert api.homes_count == 1
+    assert len(api.systems_calls) == 2
+    assert all(homes is not None for homes, _ in api.systems_calls)
+    assert api.aiohttp_session.closed is True
+
+
+def test_client_refreshes_expiring_token():
+    api = FakeAPI()
+    api.oauth_session_expires = datetime.now(timezone.utc) - timedelta(seconds=1)
+    client = VaillantClient(client_settings(), api_factory=lambda *a, **k: api)
+
+    asyncio.run(client.get_status())
+
+    assert api.login_count == 1
+    assert api.refresh_count == 1
+
+
+def test_client_full_read_requests_extra_data():
+    api = FakeAPI()
+    client = VaillantClient(client_settings(), api_factory=lambda *a, **k: api)
+
+    asyncio.run(client.get_status(full=True))
+
+    _, kwargs = api.systems_calls[0]
+    assert kwargs["include_rts"] is True
+    assert kwargs["include_mpc"] is True
+    assert kwargs["include_eebus"] is True

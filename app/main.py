@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from fastapi import FastAPI, Query, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 
@@ -16,7 +16,7 @@ from app.config import load_settings
 from app.database import Database
 from app.history import build_history, make_buckets
 from app.timeutil import UTC, format_local, from_iso, local_day_bounds, to_iso
-from app.vaillant import BurnerDetectionError, read_burner
+from app.vaillant import BurnerDetectionError, VaillantClient
 
 logging.basicConfig(
     level=os.getenv("LOG_LEVEL", "INFO").upper(),
@@ -34,6 +34,7 @@ db = Database(settings.database_path)
 templates = Jinja2Templates(
     directory=str(Path(__file__).resolve().parent / "templates")
 )
+client = VaillantClient(settings)
 
 monitor: dict = {
     "connected": False,
@@ -55,11 +56,15 @@ def utc_now() -> datetime:
 
 
 async def polling_loop() -> None:
+    last_full_fetch = 0.0
     while True:
         started = asyncio.get_running_loop().time()
+        full = (started - last_full_fetch) >= settings.full_data_interval
+        if full:
+            last_full_fetch = started
         try:
             result = await asyncio.wait_for(
-                read_burner(settings), timeout=settings.api_timeout
+                client.get_status(full=full), timeout=settings.api_timeout
             )
             timestamp = utc_now()
             action = db.update_state(result["on"], timestamp)
@@ -69,6 +74,13 @@ async def polling_loop() -> None:
                 result["strategy"],
                 result["source"],
                 result["climate"],
+            )
+            db.record_snapshot(
+                timestamp,
+                result["system"]["id"] if result.get("system") else None,
+                result["on"],
+                result["strategy"],
+                result["snapshot"],
             )
 
             monitor.update(
@@ -152,6 +164,7 @@ async def lifespan(_: FastAPI):
             await task
         except asyncio.CancelledError:
             pass
+        await client.close()
 
 
 app = FastAPI(
@@ -206,6 +219,7 @@ async def status():
         "burner_on": bool(state["burner_on"]) if state else None,
         "checked_at": state["checked_at"] if state else None,
         "poll_interval": settings.poll_interval,
+        "full_data_interval": settings.full_data_interval,
         "timezone": settings.timezone,
         "burner_mode": settings.burner_mode,
     }
@@ -292,6 +306,19 @@ async def daily(days: int = Query(default=14, ge=1, le=90)):
     return [buckets[(first_day + timedelta(days=offset)).isoformat()] for offset in range(days)]
 
 
+@app.get("/api/snapshots")
+async def snapshots(limit: int = Query(default=20, ge=1, le=500)):
+    return db.get_snapshots(limit)
+
+
+@app.get("/api/snapshots/latest")
+async def latest_snapshot():
+    snapshot = db.get_latest_snapshot()
+    if snapshot is None:
+        raise HTTPException(status_code=404, detail="Nessuno snapshot disponibile")
+    return snapshot
+
+
 @app.get("/api/diagnostics")
 async def diagnostics():
     return {
@@ -303,6 +330,8 @@ async def diagnostics():
         "last_error": monitor["last_error"],
         "diagnostics": monitor["diagnostics"],
         "samples_stored": db.count_samples(),
+        "snapshots_stored": db.count_snapshots(),
+        "latest_snapshot": db.get_latest_snapshot(),
     }
 
 

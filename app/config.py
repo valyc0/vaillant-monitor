@@ -16,6 +16,7 @@ class Settings:
     brand: str
     country: str
     poll_interval: int
+    full_data_interval: int
     timezone: str
     database_path: str
     burner_mode: str
@@ -63,6 +64,7 @@ def load_settings() -> Settings:
         brand=os.getenv("VAILLANT_BRAND", "vaillant").strip().lower(),
         country=os.getenv("VAILLANT_COUNTRY", "italy").strip().lower(),
         poll_interval=_int_env("POLL_INTERVAL", 300, 10),
+        full_data_interval=_int_env("FULL_DATA_INTERVAL", 3600, 60),
         timezone=os.getenv("TIMEZONE", "Europe/Rome").strip(),
         database_path=os.getenv("DATABASE_PATH", "/data/vaillant.db").strip(),
         burner_mode=burner_mode,

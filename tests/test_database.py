@@ -115,6 +115,41 @@ def test_record_samples(tmp_path):
     assert samples[1]["indoor_humidity"] == 47.0
     assert samples[1]["indoor_zone"] == "Soggiorno"
 
+def test_record_and_read_snapshots(tmp_path):
+    db = make_db(tmp_path)
+    start = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
+    payload = {
+        "system": {"id": "system-1", "zones": [{"name": "Casa"}]},
+        "temperatures": {"indoor": 20.5, "outdoor": 8.0},
+        "generated_at": start,
+        "repeated": "x" * 5000,
+    }
+
+    db.record_snapshot(start, "system-1", True, "derived", payload)
+    db.record_snapshot(
+        start + timedelta(minutes=5), "system-1", False, "derived", payload
+    )
+
+    assert db.count_snapshots() == 2
+    latest = db.get_latest_snapshot()
+    assert latest["captured_at"] == "2026-07-01T12:05:00+00:00"
+    assert latest["system_id"] == "system-1"
+    assert latest["burner_on"] is False
+    assert latest["strategy"] == "derived"
+    assert latest["payload"]["temperatures"]["indoor"] == 20.5
+    assert latest["payload"]["generated_at"] == "2026-07-01 12:00:00+00:00"
+
+    snapshots = db.get_snapshots()
+    assert snapshots[0]["captured_at"] == "2026-07-01T12:05:00+00:00"
+    assert snapshots[1]["captured_at"] == "2026-07-01T12:00:00+00:00"
+
+    with db.connect() as conn:
+        stored_size = conn.execute(
+            "SELECT LENGTH(payload) FROM snapshots LIMIT 1"
+        ).fetchone()[0]
+    assert stored_size < 5000
+
+
 def test_samples_table_migration(tmp_path):
     path = tmp_path / "legacy.db"
     conn = sqlite3.connect(path)
