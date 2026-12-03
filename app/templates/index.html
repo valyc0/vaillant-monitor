@@ -885,14 +885,23 @@ function renderHistory(data) {
     document.getElementById("history-stats").textContent =
         totals.starts + " accensioni · " + duration(totals.seconds) + " acceso";
 
+    const temperatureStats = [];
     if (data.indoor_min != null && data.indoor_max != null) {
-        document.getElementById("ignition-stats").textContent =
+        temperatureStats.push(
             "Interna min " + formatTemp(data.indoor_min) +
-            " · max " + formatTemp(data.indoor_max);
+            " · max " + formatTemp(data.indoor_max));
     } else {
-        document.getElementById("ignition-stats").textContent =
-            "Temperatura interna non disponibile";
+        temperatureStats.push("Temperatura interna non disponibile");
     }
+    if (data.outdoor_min != null && data.outdoor_max != null) {
+        temperatureStats.push(
+            "Esterna min " + formatTemp(data.outdoor_min) +
+            " · max " + formatTemp(data.outdoor_max));
+    } else {
+        temperatureStats.push("Temperatura esterna non disponibile");
+    }
+    document.getElementById("ignition-stats").textContent =
+        temperatureStats.join(" | ");
 
     renderTemperatureChart(data);
     renderIgnitionChart(data);

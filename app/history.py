@@ -166,10 +166,13 @@ def build_history(
             "totals": {"seconds": 0, "starts": 0},
             "indoor_min": None,
             "indoor_max": None,
+            "outdoor_min": None,
+            "outdoor_max": None,
         }
 
     starts = [bucket.start.timestamp() for bucket in buckets]
     indoor_values: list[float] = []
+    outdoor_values: list[float] = []
 
     for sample in samples:
         try:
@@ -195,8 +198,10 @@ def build_history(
 
         outdoor = sample.get("outdoor_temperature")
         if outdoor is not None:
-            bucket.outdoor_sum += float(outdoor)
+            value = float(outdoor)
+            bucket.outdoor_sum += value
             bucket.outdoor_count += 1
+            outdoor_values.append(value)
 
         burner = sample.get("burner_on")
         if burner is not None:
@@ -254,4 +259,6 @@ def build_history(
         },
         "indoor_min": round(min(indoor_values), 1) if indoor_values else None,
         "indoor_max": round(max(indoor_values), 1) if indoor_values else None,
+        "outdoor_min": round(min(outdoor_values), 1) if outdoor_values else None,
+        "outdoor_max": round(max(outdoor_values), 1) if outdoor_values else None,
     }

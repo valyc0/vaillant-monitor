@@ -41,6 +41,8 @@ def test_day_buckets_and_aggregation():
     assert history["totals"] == {"seconds": 1800, "starts": 1}
     assert history["indoor_min"] == 20.0
     assert history["indoor_max"] == 22.0
+    assert history["outdoor_min"] == 5.0
+    assert history["outdoor_max"] == 7.0
 
     point = next(p for p in history["points"] if p["label"] == "10:00")
     assert point["indoor"] == 21.0
@@ -64,6 +66,8 @@ def test_open_event_counts_until_now():
     assert history["totals"]["seconds"] == 1200
     assert history["totals"]["starts"] == 1
     assert history["indoor_min"] is None
+    assert history["outdoor_min"] is None
+    assert history["outdoor_max"] is None
 
 
 def test_month_and_year_ranges():
