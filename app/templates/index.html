@@ -6,6 +6,7 @@
 <title>Vaillant Ignition Monitor</title>
 <style>
     :root {
+        color-scheme: light;
         --brand: #e85b22;
         --brand-dark: #c74616;
         --indoor: #1f6feb;
@@ -17,6 +18,36 @@
         --line: #e4e8eb;
         --ok: #1f8a4c;
         --error: #b42318;
+        --grid: #e9edf0;
+        --chart-text: #6b7780;
+        --pill-bg: #fff1eb;
+        --table-head: #fafbfc;
+        --card-shadow: #0000000d;
+        --warning-bg: #fff7e6;
+        --warning-text: #8a4b00;
+        --warning-border: #f3d9a6;
+    }
+    [data-theme="dark"] {
+        color-scheme: dark;
+        --brand: #ff7a45;
+        --brand-dark: #ffa07a;
+        --indoor: #6ea8ff;
+        --outdoor: #9aa9b4;
+        --bg: #121820;
+        --card: #1a222b;
+        --text: #e6edf3;
+        --muted: #9fb0bd;
+        --line: #2a3540;
+        --ok: #4ccf82;
+        --error: #ff8b80;
+        --grid: #2b3642;
+        --chart-text: #9fb0bd;
+        --pill-bg: #3b2418;
+        --table-head: #202a34;
+        --card-shadow: #00000055;
+        --warning-bg: #3a2e14;
+        --warning-text: #ffd591;
+        --warning-border: #5c4a1f;
     }
     * { box-sizing: border-box; }
     body {
@@ -32,6 +63,42 @@
     h1 span { color: var(--text); font-weight: 500; }
     h2 { font-size: 1.15rem; margin: 26px 0 12px; }
     .subtitle { color: var(--muted); margin: 0; }
+    .header-row {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 12px;
+    }
+    .theme-switch {
+        position: relative;
+        width: 54px;
+        height: 30px;
+        flex: none;
+        padding: 0;
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        background: var(--card);
+        cursor: pointer;
+        transition: background .2s, border-color .2s;
+    }
+    .theme-switch .knob {
+        position: absolute;
+        top: 3px;
+        left: 3px;
+        width: 22px;
+        height: 22px;
+        border-radius: 50%;
+        background: var(--brand);
+        color: #fff;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 12px;
+        line-height: 1;
+        transition: transform .2s;
+    }
+    .theme-switch[aria-checked="true"] .knob { transform: translateX(24px); }
+    .theme-switch:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
     .cards {
         display: grid;
         grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
@@ -42,7 +109,7 @@
         background: var(--card);
         padding: 18px 20px;
         border-radius: 12px;
-        box-shadow: 0 2px 10px #0000000d;
+        box-shadow: 0 2px 10px var(--card-shadow);
         border: 1px solid var(--line);
     }
     .card small { color: var(--muted); font-size: .82rem; }
@@ -121,9 +188,9 @@
     .table-wrap table { border: none; min-width: 520px; }
     .table-wrap.events-table table { min-width: 420px; }
     th, td { padding: 11px 14px; text-align: left; border-bottom: 1px solid var(--line); }
-    th { background: #fafbfc; font-size: .8rem; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); }
+    th { background: var(--table-head); font-size: .8rem; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); }
     tr:last-child td { border-bottom: none; }
-    .pill { font-size: .75rem; padding: 2px 8px; border-radius: 999px; background: #fff1eb; color: var(--brand-dark); }
+    .pill { font-size: .75rem; padding: 2px 8px; border-radius: 999px; background: var(--pill-bg); color: var(--brand-dark); }
     .pill.live { background: #e7f6ee; color: var(--ok); }
     .empty { color: var(--muted); text-align: center; padding: 28px; }
     details { margin-top: 22px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
@@ -137,7 +204,7 @@
         font-size: .78rem;
         max-height: 360px;
     }
-    .warning { color: #8a4b00; background: #fff7e6; border: 1px solid #f3d9a6; padding: 10px 12px; border-radius: 8px; margin-top: 10px; font-size: .85rem; }
+    .warning { color: var(--warning-text); background: var(--warning-bg); border: 1px solid var(--warning-border); padding: 10px 12px; border-radius: 8px; margin-top: 10px; font-size: .85rem; }
     footer { color: var(--muted); font-size: .8rem; margin-top: 26px; }
     @media (max-width: 600px) {
         body { padding: 16px 10px 32px; }
@@ -154,8 +221,15 @@
 <body>
 <div class="container">
     <header>
-        <h1>Vaillant <span>Ignition Monitor</span></h1>
-        <p class="subtitle">ecoTEC intro &middot; storico accensioni e temperature</p>
+        <div class="header-row">
+            <div>
+                <h1>Vaillant <span>Ignition Monitor</span></h1>
+                <p class="subtitle">ecoTEC intro &middot; storico accensioni e temperature</p>
+            </div>
+            <button class="theme-switch" id="theme-toggle" type="button" role="switch" aria-checked="false" aria-label="Modalità scura" title="Attiva o disattiva la modalità scura">
+                <span class="knob" aria-hidden="true">☀</span>
+            </button>
+        </div>
     </header>
 
     <div class="status" id="status">Connessione in corso...</div>
@@ -272,6 +346,36 @@ let historyPeriod = "day";
 let lastHistory = null;
 let resizeTimer = null;
 let quotaResetAt = null;
+
+const THEME_KEY = "vaillant-theme";
+const themeToggle = document.getElementById("theme-toggle");
+
+function applyTheme(theme) {
+    document.documentElement.dataset.theme = theme;
+    const dark = theme === "dark";
+    themeToggle.setAttribute("aria-checked", String(dark));
+    themeToggle.querySelector(".knob").textContent = dark ? "☾" : "☀";
+    if (lastHistory) renderHistory(lastHistory);
+}
+
+const storedTheme = localStorage.getItem(THEME_KEY);
+const prefersDark = window.matchMedia &&
+    window.matchMedia("(prefers-color-scheme: dark)").matches;
+applyTheme(storedTheme === "dark" || storedTheme === "light"
+    ? storedTheme
+    : (prefersDark ? "dark" : "light"));
+
+themeToggle.addEventListener("click", () => {
+    const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+    localStorage.setItem(THEME_KEY, next);
+    applyTheme(next);
+});
+
+function themeColor(name, fallback) {
+    const value = getComputedStyle(document.documentElement)
+        .getPropertyValue(name).trim();
+    return value || fallback;
+}
 
 function getJson(url) {
     return fetch(url, { cache: "no-store" }).then(response => {
@@ -475,10 +579,15 @@ function renderTemperatureChart(data) {
         if (point.outdoor != null) values.push(Number(point.outdoor));
     });
 
+    const gridColor = themeColor("--grid", "#e9edf0");
+    const textColor = themeColor("--chart-text", "#6b7780");
+    const indoorColor = themeColor("--indoor", "#1f6feb");
+    const outdoorColor = themeColor("--outdoor", "#8a97a0");
+
     if (!values.length) {
         svgText(svg, width / 2, height / 2, "Nessun dato di temperatura", {
             "text-anchor": "middle",
-            fill: "#6b7780",
+            fill: textColor,
             "font-size": "13"
         });
         return;
@@ -500,8 +609,6 @@ function renderTemperatureChart(data) {
     const x = index => padL + (count <= 1 ? innerW / 2 : (index / (count - 1)) * innerW);
     const y = value => padT + ((max - value) / (max - min)) * innerH;
 
-    const gridColor = "#e9edf0";
-    const textColor = "#6b7780";
     for (let line = 0; line <= 4; line += 1) {
         const value = min + ((max - min) * line) / 4;
         const yPos = y(value);
@@ -547,15 +654,15 @@ function renderTemperatureChart(data) {
         svg.appendChild(svgEl("path", attrs));
     }
 
-    drawLine("outdoor", "#8a97a0", 1.5, "5 5");
-    drawLine("indoor", "#1f6feb", 2.4, null);
+    drawLine("outdoor", outdoorColor, 1.5, "5 5");
+    drawLine("indoor", indoorColor, 2.4, null);
 
     if (count <= 60) {
         points.forEach((point, index) => {
             if (point.indoor == null) return;
             svg.appendChild(svgEl("circle", {
                 cx: x(index), cy: y(Number(point.indoor)), r: 2.2,
-                fill: "#1f6feb"
+                fill: indoorColor
             }));
         });
     }
@@ -578,7 +685,9 @@ function renderIgnitionChart(data) {
     const innerH = Math.max(1, height - padT - padB);
     const count = points.length;
     const maxSeconds = Math.max(...points.map(point => point.burner_seconds || 0), 0);
-    const textColor = "#6b7780";
+    const textColor = themeColor("--chart-text", "#6b7780");
+    const gridColor = themeColor("--grid", "#e9edf0");
+    const barColor = themeColor("--brand", "#e85b22");
 
     if (maxSeconds === 0) {
         svgText(svg, width / 2, height / 2, "Nessuna accensione nel periodo", {
@@ -592,7 +701,7 @@ function renderIgnitionChart(data) {
         const yPos = padT + innerH - (line / 2) * innerH;
         svg.appendChild(svgEl("line", {
             x1: padL, x2: width - padR, y1: yPos, y2: yPos,
-            stroke: "#e9edf0", "stroke-width": 1
+            stroke: gridColor, "stroke-width": 1
         }));
         const minutes = Math.round(value / 60);
         svgText(svg, padL - 6, yPos + 4, minutes + "m", {
@@ -617,7 +726,7 @@ function renderIgnitionChart(data) {
             width: barWidth,
             height: barHeight,
             rx: Math.min(3, barWidth / 2),
-            fill: "#e85b22"
+            fill: barColor
         }));
         svg.appendChild(group);
     });
