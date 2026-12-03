@@ -35,6 +35,9 @@ except Exception as exc:  # pragma: no cover - configuration error
     raise RuntimeError(f"Timezone non valido: {settings.timezone!r}") from exc
 
 db = Database(settings.database_path)
+backup_dir = settings.backup_dir or str(
+    Path(settings.database_path).parent / "backups"
+)
 templates = Jinja2Templates(
     directory=str(Path(__file__).resolve().parent / "templates")
 )
@@ -61,8 +64,20 @@ def utc_now() -> datetime:
 
 async def polling_loop() -> None:
     last_full_fetch = 0.0
+    last_backup = 0.0
     while True:
         started = asyncio.get_running_loop().time()
+        if started - last_backup >= settings.backup_interval:
+            last_backup = started
+            try:
+                backup_path = await asyncio.to_thread(
+                    db.backup, backup_dir, settings.backup_keep
+                )
+            except Exception:
+                logger.exception("Backup database non riuscito")
+            else:
+                logger.info("Backup database creato: %s", backup_path)
+
         full = (started - last_full_fetch) >= settings.full_data_interval
         if full:
             last_full_fetch = started

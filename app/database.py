@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import gzip
 import json
+import os
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime
@@ -104,6 +105,60 @@ class Database:
                 )
                 """
             )
+
+    def backup(self, backup_dir: str, keep: int = 30) -> Path:
+        target_dir = Path(backup_dir)
+        target_dir.mkdir(parents=True, exist_ok=True)
+
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        destination = target_dir / f"vaillant-{stamp}.db"
+        temporary = destination.with_suffix(".db.tmp")
+        self._remove_backup_files(temporary)
+
+        try:
+            source = sqlite3.connect(self.path, timeout=30)
+            target = sqlite3.connect(temporary)
+            try:
+                source.backup(target)
+                target.execute("PRAGMA journal_mode = DELETE")
+            finally:
+                target.close()
+                source.close()
+
+            check = sqlite3.connect(temporary)
+            try:
+                result = check.execute("PRAGMA integrity_check").fetchone()[0]
+            finally:
+                check.close()
+            if result != "ok":
+                raise RuntimeError(f"Integrity check fallito: {result}")
+
+            os.chmod(temporary, 0o600)
+            os.replace(temporary, destination)
+        except Exception:
+            self._remove_backup_files(temporary)
+            raise
+
+        self._prune_backups(target_dir, keep)
+        return destination
+
+    @staticmethod
+    def _remove_backup_files(path: Path) -> None:
+        path.unlink(missing_ok=True)
+        Path(f"{path}-wal").unlink(missing_ok=True)
+        Path(f"{path}-shm").unlink(missing_ok=True)
+
+    @staticmethod
+    def _prune_backups(backup_dir: Path, keep: int) -> None:
+        if keep <= 0:
+            return
+        backups = sorted(
+            backup_dir.glob("vaillant-*.db"),
+            key=lambda path: path.stat().st_mtime,
+            reverse=True,
+        )
+        for stale in backups[keep:]:
+            stale.unlink(missing_ok=True)
 
     @staticmethod
     def _migrate_samples(db: sqlite3.Connection) -> None:

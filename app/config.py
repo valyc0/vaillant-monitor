@@ -17,6 +17,9 @@ class Settings:
     country: str
     poll_interval: int
     full_data_interval: int
+    backup_interval: int
+    backup_keep: int
+    backup_dir: str
     timezone: str
     database_path: str
     burner_mode: str
@@ -65,6 +68,9 @@ def load_settings() -> Settings:
         country=os.getenv("VAILLANT_COUNTRY", "italy").strip().lower(),
         poll_interval=_int_env("POLL_INTERVAL", 300, 10),
         full_data_interval=_int_env("FULL_DATA_INTERVAL", 3600, 60),
+        backup_interval=_int_env("BACKUP_INTERVAL", 21600, 60),
+        backup_keep=_int_env("BACKUP_KEEP", 30, 1),
+        backup_dir=os.getenv("BACKUP_DIR", "").strip(),
         timezone=os.getenv("TIMEZONE", "Europe/Rome").strip(),
         database_path=os.getenv("DATABASE_PATH", "/data/vaillant.db").strip(),
         burner_mode=burner_mode,

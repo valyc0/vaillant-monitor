@@ -96,6 +96,9 @@ Tutte le variabili si trovano in `.env` (parti da `.env.example`).
 | `FULL_DATA_INTERVAL` | `3600` | Secondi tra due letture complete dei dati opzionali. Minimo 60. |
 | `TIMEZONE` | `Europe/Rome` | Fuso orario usato da UI, aggregazioni e container. |
 | `DATABASE_PATH` | `/data/vaillant.db` | Percorso del database dentro il container. |
+| `BACKUP_INTERVAL` | `21600` | Secondi tra due backup automatici del database. Minimo 60. |
+| `BACKUP_KEEP` | `30` | Numero di backup da conservare; i più vecchi vengono eliminati. |
+| `BACKUP_DIR` | `<cartella DB>/backups` | Cartella dei backup; di default `/data/backups` nel container. |
 | `BURNER_MODE` | `auto` | Strategia di rilevamento del bruciatore. Vedi sotto. |
 | `DERIVE_COOLING` | `false` | Se `true`, considera accensione anche la richiesta di raffrescamento. |
 | `API_TIMEOUT` | `120` | Timeout in secondi per ogni chiamata a Vaillant. Minimo 5. |
@@ -163,6 +166,29 @@ rm -f data/vaillant.db data/vaillant.db-wal data/vaillant.db-shm
 ./start.sh
 ```
 
+## Backup
+
+L'app crea automaticamente una copia del database all'avvio e poi ogni `BACKUP_INTERVAL` secondi (default 6 ore). Il backup viene eseguito dallo stesso processo Python dentro il container, nella cartella montata `/data/backups` (sul host `./data/backups`).
+
+Ogni copia viene creata con l'API di backup di SQLite, necessaria perché il database è in modalità WAL, verificata con `PRAGMA integrity_check` e salvata con permessi `0600`. I file più vecchi oltre `BACKUP_KEEP` vengono eliminati automaticamente. Per mantenere una sola copia basta impostare `BACKUP_KEEP=1`.
+
+I backup sono file SQLite completi e indipendenti:
+
+```text
+data/backups/vaillant-YYYYMMDD-HHMMSS.db
+```
+
+Per ripristinare un backup:
+
+```bash
+./stop.sh
+cp data/backups/vaillant-YYYYMMDD-HHMMSS.db data/vaillant.db
+rm -f data/vaillant.db-wal data/vaillant.db-shm
+./start.sh
+```
+
+Tieni una copia anche su un altro disco, NAS o storage remoto: un backup sullo stesso disco non protegge da guasti hardware.
+
 ## Sviluppo locale e test
 
 Richiede Python 3.12.
@@ -197,7 +223,7 @@ La dashboard sarà su [http://localhost:8000](http://localhost:8000). Le credenz
 │   └── templates/
 │       └── index.html   # Dashboard responsive
 ├── tests/               # Test pytest
-├── data/                # Database persistente (runtime)
+├── data/                # Database e backup persistenti (runtime)
 ├── Dockerfile
 ├── docker-compose.yml
 ├── start.sh

@@ -150,6 +150,30 @@ def test_record_and_read_snapshots(tmp_path):
     assert stored_size < 5000
 
 
+def test_database_backup_is_valid_and_prunes_old_copies(tmp_path):
+    db = make_db(tmp_path)
+    start = datetime(2026, 8, 1, 10, 0, tzinfo=UTC)
+    db.update_state(True, start)
+
+    backup_dir = tmp_path / "backups"
+    old_backup = backup_dir / "vaillant-20000101-000000.db"
+    backup_dir.mkdir()
+    old_backup.write_bytes(b"old")
+
+    backup = db.backup(str(backup_dir), keep=1)
+
+    assert backup.exists()
+    assert backup.parent == backup_dir
+    assert backup.stat().st_mode & 0o777 == 0o600
+    assert not old_backup.exists()
+    assert sorted(path.name for path in backup_dir.iterdir()) == [backup.name]
+
+    with sqlite3.connect(backup) as conn:
+        assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+        assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "delete"
+        assert conn.execute("SELECT COUNT(*) FROM events").fetchone()[0] == 1
+
+
 def test_samples_table_migration(tmp_path):
     path = tmp_path / "legacy.db"
     conn = sqlite3.connect(path)
