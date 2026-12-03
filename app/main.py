@@ -14,6 +14,7 @@ from fastapi.templating import Jinja2Templates
 
 from app.config import load_settings
 from app.database import Database
+from app.history import build_history, make_buckets
 from app.timeutil import UTC, format_local, from_iso, local_day_bounds, to_iso
 from app.vaillant import BurnerDetectionError, read_burner
 
@@ -160,6 +161,13 @@ app = FastAPI(
 )
 
 
+@app.middleware("http")
+async def no_cache(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 def serialize_event(event: dict) -> dict:
     start = from_iso(event["started_at"])
     end = from_iso(event["ended_at"]) if event["ended_at"] else None
@@ -229,6 +237,16 @@ async def events(limit: int = Query(default=100, ge=1, le=2000)):
 @app.get("/api/samples")
 async def samples(limit: int = Query(default=100, ge=1, le=5000)):
     return [serialize_sample(sample) for sample in db.get_samples(limit)]
+
+
+@app.get("/api/history")
+async def history(period: str = Query(default="day", pattern="^(hour|day|week|month|year)$")):
+    now = utc_now()
+    buckets = make_buckets(period, now, TZ)
+    start = buckets[0].start if buckets else now
+    samples = db.get_samples_between(start, now)
+    events = db.get_events_between(start, now)
+    return build_history(period, buckets, samples, events, now, TZ)
 
 
 @app.get("/api/daily")

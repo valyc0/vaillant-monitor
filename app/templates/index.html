@@ -8,6 +8,8 @@
     :root {
         --brand: #e85b22;
         --brand-dark: #c74616;
+        --indoor: #1f6feb;
+        --outdoor: #8a97a0;
         --bg: #f3f5f7;
         --card: #ffffff;
         --text: #263238;
@@ -24,15 +26,15 @@
         margin: 0;
         padding: 24px 16px 48px;
     }
-    .container { max-width: 1040px; margin: 0 auto; }
+    .container { max-width: 1080px; margin: 0 auto; }
     header { margin-bottom: 18px; }
     h1 { color: var(--brand); margin: 0 0 4px; font-size: 1.9rem; }
     h1 span { color: var(--text); font-weight: 500; }
-    h2 { font-size: 1.15rem; margin: 28px 0 12px; }
+    h2 { font-size: 1.15rem; margin: 26px 0 12px; }
     .subtitle { color: var(--muted); margin: 0; }
     .cards {
         display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+        grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
         gap: 14px;
         margin-top: 18px;
     }
@@ -57,7 +59,7 @@
     .status.ok { border-left: 4px solid var(--ok); }
     .status.error { border-left: 4px solid var(--error); color: var(--error); }
     .status .detail { color: var(--muted); margin-top: 4px; font-size: .85rem; }
-    .toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
     .toolbar button {
         border: 1px solid var(--line);
         background: var(--card);
@@ -72,44 +74,52 @@
         border-color: var(--brand);
         color: white;
     }
-    .chart {
+    .chart-card {
         background: var(--card);
         border: 1px solid var(--line);
         border-radius: 12px;
-        padding: 18px;
-        height: 240px;
+        padding: 16px;
+    }
+    .chart-head {
         display: flex;
-        align-items: flex-end;
-        gap: 6px;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 12px;
+        flex-wrap: wrap;
+        margin-bottom: 6px;
+    }
+    .chart-head.sub { margin-top: 18px; }
+    .chart-sub, .chart-stats { color: var(--muted); font-size: .82rem; }
+    .chart-legend {
+        display: flex;
+        gap: 16px;
+        flex-wrap: wrap;
+        font-size: .8rem;
+        color: var(--muted);
+        margin: 4px 0 6px;
+    }
+    .dot {
+        display: inline-block;
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        margin-right: 6px;
+        vertical-align: middle;
+    }
+    .dot.indoor { background: var(--indoor); }
+    .dot.outdoor { background: var(--outdoor); }
+    .chart-svg { width: 100%; height: auto; display: block; }
+    .table-wrap {
+        width: 100%;
         overflow-x: auto;
-    }
-    .bar-wrap {
-        flex: 1 0 18px;
-        min-width: 18px;
-        height: 100%;
-        display: flex;
-        flex-direction: column;
-        justify-content: flex-end;
-        align-items: center;
-        gap: 6px;
-    }
-    .bar {
-        width: 100%;
-        max-width: 34px;
-        background: linear-gradient(180deg, var(--brand), var(--brand-dark));
-        border-radius: 5px 5px 0 0;
-        min-height: 2px;
-        transition: height .3s ease;
-    }
-    .bar-label { font-size: .65rem; color: var(--muted); white-space: nowrap; }
-    table {
-        width: 100%;
-        border-collapse: collapse;
-        background: var(--card);
+        -webkit-overflow-scrolling: touch;
         border: 1px solid var(--line);
         border-radius: 12px;
-        overflow: hidden;
+        background: var(--card);
     }
+    table { width: 100%; border-collapse: collapse; background: var(--card); }
+    .table-wrap table { border: none; min-width: 520px; }
+    .table-wrap.events-table table { min-width: 420px; }
     th, td { padding: 11px 14px; text-align: left; border-bottom: 1px solid var(--line); }
     th { background: #fafbfc; font-size: .8rem; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); }
     tr:last-child td { border-bottom: none; }
@@ -129,10 +139,15 @@
     }
     .warning { color: #8a4b00; background: #fff7e6; border: 1px solid #f3d9a6; padding: 10px 12px; border-radius: 8px; margin-top: 10px; font-size: .85rem; }
     footer { color: var(--muted); font-size: .8rem; margin-top: 26px; }
-    @media (max-width: 560px) {
+    @media (max-width: 600px) {
         body { padding: 16px 10px 32px; }
-        .value { font-size: 1.5rem; }
-        th, td { padding: 9px 10px; }
+        h1 { font-size: 1.5rem; }
+        .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+        .card { padding: 14px; }
+        .value { font-size: 1.4rem; }
+        .toolbar button { flex: 1 1 auto; }
+        .chart-card { padding: 12px; }
+        th, td { padding: 9px 10px; font-size: .88rem; }
     }
 </style>
 </head>
@@ -140,7 +155,7 @@
 <div class="container">
     <header>
         <h1>Vaillant <span>Ignition Monitor</span></h1>
-        <p class="subtitle">ecoTEC intro &middot; storico accensioni del bruciatore</p>
+        <p class="subtitle">ecoTEC intro &middot; storico accensioni e temperature</p>
     </header>
 
     <div class="status" id="status">Connessione in corso...</div>
@@ -177,44 +192,68 @@
         </div>
     </div>
 
-    <h2>Ultimi <span id="chart-days">14</span> giorni</h2>
-    <div class="toolbar" style="margin-bottom:10px">
-        <button data-days="7">7 giorni</button>
-        <button data-days="14" class="active">14 giorni</button>
-        <button data-days="30">30 giorni</button>
-        <button data-days="90">90 giorni</button>
+    <h2>Andamento</h2>
+    <div class="toolbar" id="range-buttons">
+        <button data-range="hour">Ora</button>
+        <button data-range="day" class="active">Giorno</button>
+        <button data-range="week">Settimana</button>
+        <button data-range="month">Mese</button>
+        <button data-range="year">Anno</button>
     </div>
-    <div class="chart" id="chart"></div>
+    <div class="chart-card">
+        <div class="chart-head">
+            <div>
+                <strong id="history-title">Ultime 24 ore</strong>
+                <div class="chart-sub" id="history-range"></div>
+            </div>
+            <div class="chart-stats" id="history-stats"></div>
+        </div>
+        <div class="chart-legend">
+            <span><i class="dot indoor"></i>Temperatura interna</span>
+            <span><i class="dot outdoor"></i>Temperatura esterna</span>
+        </div>
+        <svg id="temp-chart" class="chart-svg" role="img" aria-label="Andamento temperature"></svg>
+
+        <div class="chart-head sub">
+            <strong>Accensioni</strong>
+            <div class="chart-stats" id="ignition-stats"></div>
+        </div>
+        <svg id="ignition-chart" class="chart-svg" role="img" aria-label="Tempi di accensione"></svg>
+    </div>
 
     <h2>Ultime accensioni</h2>
-    <table>
-        <thead>
-            <tr>
-                <th>Inizio</th>
-                <th>Fine</th>
-                <th>Durata</th>
-            </tr>
-        </thead>
-        <tbody id="events">
-            <tr><td colspan="3" class="empty">Nessun evento registrato</td></tr>
-        </tbody>
-    </table>
+    <div class="table-wrap events-table">
+        <table>
+            <thead>
+                <tr>
+                    <th>Inizio</th>
+                    <th>Fine</th>
+                    <th>Durata</th>
+                </tr>
+            </thead>
+            <tbody id="events">
+                <tr><td colspan="3" class="empty">Nessun evento registrato</td></tr>
+            </tbody>
+        </table>
+    </div>
 
     <h2>Ultimi campionamenti</h2>
-    <table>
-        <thead>
-            <tr>
-                <th>Ora</th>
-                <th>Bruciatore</th>
-                <th>Temp. esterna</th>
-                <th>Temp. interna</th>
-                <th>Umidità</th>
-            </tr>
-        </thead>
-        <tbody id="samples">
-            <tr><td colspan="5" class="empty">Nessun campionamento</td></tr>
-        </tbody>
-    </table>
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Ora</th>
+                    <th>Bruciatore</th>
+                    <th>Temp. esterna</th>
+                    <th>Temp. interna</th>
+                    <th>Umidità</th>
+                </tr>
+            </thead>
+            <tbody id="samples">
+                <tr><td colspan="5" class="empty">Nessun campionamento</td></tr>
+            </tbody>
+        </table>
+    </div>
 
     <p><small id="updated"></small></p>
 
@@ -228,8 +267,17 @@
 </div>
 
 <script>
-const chartDaysEl = document.getElementById("chart-days");
-let chartDays = 14;
+const SVG_NS = "http://www.w3.org/2000/svg";
+let historyPeriod = "day";
+let lastHistory = null;
+let resizeTimer = null;
+
+function getJson(url) {
+    return fetch(url, { cache: "no-store" }).then(response => {
+        if (!response.ok) throw new Error("HTTP " + response.status);
+        return response.json();
+    });
+}
 
 function duration(seconds) {
     if (seconds == null || seconds < 0) return "-";
@@ -261,11 +309,23 @@ function localDateTime(iso, timezone) {
     }
 }
 
+function formatTemp(value) {
+    if (value == null || Number.isNaN(Number(value))) return "-";
+    return Number(value).toFixed(1) + " °C";
+}
+
+function formatHumidity(value) {
+    if (value == null || Number.isNaN(Number(value))) return "-";
+    return Math.round(Number(value)) + " %";
+}
+
 function setStatus(st) {
     const el = document.getElementById("status");
     if (st.connected) {
         el.className = "status ok";
-        const strategy = st.strategy === "explicit" ? "fiamma/bruciatore (diretto)" : "richiesta di calore (derivato)";
+        const strategy = st.strategy === "explicit"
+            ? "fiamma/bruciatore (diretto)"
+            : "richiesta di calore (derivato)";
         el.innerHTML = "Connesso &middot; controllo ogni " + st.poll_interval +
             " secondi &middot; stato da " + escapeHtml(strategy) +
             "<div class='detail'>Ultimo controllo: " +
@@ -281,33 +341,6 @@ function setStatus(st) {
         el.textContent = "Problema di connessione: " +
             (st.last_error || "in attesa del primo controllo");
     }
-}
-
-function renderChart(rows) {
-    const chart = document.getElementById("chart");
-    if (!rows.length) {
-        chart.innerHTML = "<div class='empty'>Nessun dato</div>";
-        return;
-    }
-    const max = Math.max(...rows.map(r => r.seconds), 1);
-    chart.innerHTML = rows.map(row => {
-        const height = Math.max(2, Math.round((row.seconds / max) * 180));
-        const label = row.date.slice(8, 10) + "/" + row.date.slice(5, 7);
-        const title = row.date + " · " + row.starts + " accensioni · " + duration(row.seconds);
-        return "<div class='bar-wrap' title='" + escapeHtml(title) + "'>" +
-            "<div class='bar' style='height:" + height + "px'></div>" +
-            "<div class='bar-label'>" + label + "</div></div>";
-    }).join("");
-}
-
-function formatTemp(value) {
-    if (value == null || Number.isNaN(Number(value))) return "-";
-    return Number(value).toFixed(1) + " °C";
-}
-
-function formatHumidity(value) {
-    if (value == null || Number.isNaN(Number(value))) return "-";
-    return Math.round(Number(value)) + " %";
 }
 
 function renderClimate(status) {
@@ -356,19 +389,254 @@ function renderEvents(rows) {
     }).join("");
 }
 
-async function loadChart() {
-    const rows = await fetch("/api/daily?days=" + chartDays).then(r => r.json());
-    renderChart(rows);
+function svgEl(tag, attrs) {
+    const el = document.createElementNS(SVG_NS, tag);
+    if (attrs) {
+        for (const [key, value] of Object.entries(attrs)) {
+            el.setAttribute(key, String(value));
+        }
+    }
+    return el;
+}
+
+function svgText(svg, x, y, text, attrs) {
+    const el = svgEl("text", attrs || {});
+    el.setAttribute("x", String(x));
+    el.setAttribute("y", String(y));
+    el.textContent = text;
+    svg.appendChild(el);
+    return el;
+}
+
+function chartWidth(svg) {
+    const rect = svg.getBoundingClientRect();
+    return Math.max(300, Math.round(rect.width || 760));
+}
+
+function prepareSvg(svg, width, height) {
+    svg.setAttribute("viewBox", "0 0 " + width + " " + height);
+    svg.replaceChildren();
+}
+
+function labelIndexes(count, maxLabels) {
+    if (count <= maxLabels) {
+        return Array.from({ length: count }, (_, index) => index);
+    }
+    const step = Math.ceil((count - 1) / (maxLabels - 1));
+    const indexes = [];
+    for (let index = 0; index < count; index += step) indexes.push(index);
+    if (indexes[indexes.length - 1] !== count - 1) indexes.push(count - 1);
+    return indexes;
+}
+
+function renderTemperatureChart(data) {
+    const svg = document.getElementById("temp-chart");
+    const width = chartWidth(svg);
+    const height = width < 520 ? 220 : 280;
+    prepareSvg(svg, width, height);
+
+    const points = data.points || [];
+    const values = [];
+    points.forEach(point => {
+        if (point.indoor != null) values.push(Number(point.indoor));
+        if (point.outdoor != null) values.push(Number(point.outdoor));
+    });
+
+    if (!values.length) {
+        svgText(svg, width / 2, height / 2, "Nessun dato di temperatura", {
+            "text-anchor": "middle",
+            fill: "#6b7780",
+            "font-size": "13"
+        });
+        return;
+    }
+
+    let min = Math.min(...values);
+    let max = Math.max(...values);
+    const span = Math.max(max - min, 1);
+    min = Math.floor((min - span * 0.15) * 2) / 2;
+    max = Math.ceil((max + span * 0.15) * 2) / 2;
+
+    const padL = width < 520 ? 38 : 46;
+    const padR = 14;
+    const padT = 14;
+    const padB = 28;
+    const innerW = Math.max(1, width - padL - padR);
+    const innerH = Math.max(1, height - padT - padB);
+    const count = points.length;
+    const x = index => padL + (count <= 1 ? innerW / 2 : (index / (count - 1)) * innerW);
+    const y = value => padT + ((max - value) / (max - min)) * innerH;
+
+    const gridColor = "#e9edf0";
+    const textColor = "#6b7780";
+    for (let line = 0; line <= 4; line += 1) {
+        const value = min + ((max - min) * line) / 4;
+        const yPos = y(value);
+        svg.appendChild(svgEl("line", {
+            x1: padL, x2: width - padR, y1: yPos, y2: yPos,
+            stroke: gridColor, "stroke-width": 1
+        }));
+        svgText(svg, padL - 6, yPos + 4, value.toFixed(0) + "°", {
+            "text-anchor": "end", fill: textColor, "font-size": width < 520 ? "10" : "11"
+        });
+    }
+
+    labelIndexes(count, width < 520 ? 4 : 7).forEach(index => {
+        svgText(svg, x(index), height - 9, points[index].label, {
+            "text-anchor": "middle",
+            fill: textColor,
+            "font-size": width < 520 ? "10" : "11"
+        });
+    });
+
+    function drawLine(key, color, lineWidth, dash) {
+        let path = "";
+        let penDown = false;
+        points.forEach((point, index) => {
+            if (point[key] == null) {
+                penDown = false;
+                return;
+            }
+            const command = penDown ? "L" : "M";
+            path += command + x(index).toFixed(1) + "," + y(Number(point[key])).toFixed(1) + " ";
+            penDown = true;
+        });
+        if (!path) return;
+        const attrs = {
+            d: path,
+            fill: "none",
+            stroke: color,
+            "stroke-width": lineWidth,
+            "stroke-linecap": "round",
+            "stroke-linejoin": "round"
+        };
+        if (dash) attrs["stroke-dasharray"] = dash;
+        svg.appendChild(svgEl("path", attrs));
+    }
+
+    drawLine("outdoor", "#8a97a0", 1.5, "5 5");
+    drawLine("indoor", "#1f6feb", 2.4, null);
+
+    if (count <= 60) {
+        points.forEach((point, index) => {
+            if (point.indoor == null) return;
+            svg.appendChild(svgEl("circle", {
+                cx: x(index), cy: y(Number(point.indoor)), r: 2.2,
+                fill: "#1f6feb"
+            }));
+        });
+    }
+}
+
+function renderIgnitionChart(data) {
+    const svg = document.getElementById("ignition-chart");
+    const width = chartWidth(svg);
+    const height = width < 520 ? 115 : 150;
+    prepareSvg(svg, width, height);
+
+    const points = data.points || [];
+    if (!points.length) return;
+
+    const padL = width < 520 ? 38 : 46;
+    const padR = 14;
+    const padT = 10;
+    const padB = 26;
+    const innerW = Math.max(1, width - padL - padR);
+    const innerH = Math.max(1, height - padT - padB);
+    const count = points.length;
+    const maxSeconds = Math.max(...points.map(point => point.burner_seconds || 0), 0);
+    const textColor = "#6b7780";
+
+    if (maxSeconds === 0) {
+        svgText(svg, width / 2, height / 2, "Nessuna accensione nel periodo", {
+            "text-anchor": "middle", fill: textColor, "font-size": "12"
+        });
+        return;
+    }
+
+    for (let line = 0; line <= 2; line += 1) {
+        const value = (maxSeconds * line) / 2;
+        const yPos = padT + innerH - (line / 2) * innerH;
+        svg.appendChild(svgEl("line", {
+            x1: padL, x2: width - padR, y1: yPos, y2: yPos,
+            stroke: "#e9edf0", "stroke-width": 1
+        }));
+        const minutes = Math.round(value / 60);
+        svgText(svg, padL - 6, yPos + 4, minutes + "m", {
+            "text-anchor": "end", fill: textColor, "font-size": width < 520 ? "10" : "11"
+        });
+    }
+
+    const slot = innerW / count;
+    const barWidth = Math.max(2, slot * 0.62);
+    points.forEach((point, index) => {
+        if (!point.burner_seconds) return;
+        const barHeight = Math.max(2, (point.burner_seconds / maxSeconds) * innerH);
+        const barX = padL + index * slot + (slot - barWidth) / 2;
+        const group = svgEl("g", {});
+        const title = svgEl("title", {});
+        title.textContent = point.label + ": " + duration(point.burner_seconds) +
+            " acceso · " + point.starts + " accensioni";
+        group.appendChild(title);
+        group.appendChild(svgEl("rect", {
+            x: barX,
+            y: padT + innerH - barHeight,
+            width: barWidth,
+            height: barHeight,
+            rx: Math.min(3, barWidth / 2),
+            fill: "#e85b22"
+        }));
+        svg.appendChild(group);
+    });
+
+    labelIndexes(count, width < 520 ? 4 : 7).forEach(index => {
+        svgText(svg, padL + index * slot + slot / 2, height - 8, points[index].label, {
+            "text-anchor": "middle",
+            fill: textColor,
+            "font-size": width < 520 ? "10" : "11"
+        });
+    });
+}
+
+function renderHistory(data) {
+    lastHistory = data;
+    const points = data.points || [];
+    document.getElementById("history-title").textContent = data.title || "Andamento";
+    const rangeText = [data.from_local, data.to_local].filter(Boolean).join(" → ");
+    document.getElementById("history-range").textContent = rangeText || (points.length
+        ? points[0].label + " → " + points[points.length - 1].label
+        : "");
+
+    const totals = data.totals || { seconds: 0, starts: 0 };
+    document.getElementById("history-stats").textContent =
+        totals.starts + " accensioni · " + duration(totals.seconds) + " acceso";
+
+    if (data.indoor_min != null && data.indoor_max != null) {
+        document.getElementById("ignition-stats").textContent =
+            "Interna min " + formatTemp(data.indoor_min) +
+            " · max " + formatTemp(data.indoor_max);
+    } else {
+        document.getElementById("ignition-stats").textContent =
+            "Temperatura interna non disponibile";
+    }
+
+    renderTemperatureChart(data);
+    renderIgnitionChart(data);
+}
+
+async function loadHistory() {
+    const data = await getJson("/api/history?period=" + historyPeriod);
+    renderHistory(data);
 }
 
 async function refresh() {
     try {
         const [summary, status, events, samples, diagnostics] = await Promise.all([
-            fetch("/api/summary").then(r => r.json()),
-            fetch("/api/status").then(r => r.json()),
-            fetch("/api/events?limit=100").then(r => r.json()),
-            fetch("/api/samples?limit=100").then(r => r.json()),
-            fetch("/api/diagnostics").then(r => r.json())
+            getJson("/api/summary"),
+            getJson("/api/status"),
+            getJson("/api/events?limit=100"),
+            getJson("/api/samples?limit=100"),
+            getJson("/api/diagnostics")
         ]);
 
         document.getElementById("starts").textContent = summary.starts_today;
@@ -396,20 +664,30 @@ async function refresh() {
     }
 }
 
-document.querySelectorAll("[data-days]").forEach(button => {
+document.querySelectorAll("[data-range]").forEach(button => {
     button.addEventListener("click", async () => {
-        chartDays = Number(button.dataset.days);
-        chartDaysEl.textContent = chartDays;
-        document.querySelectorAll("[data-days]").forEach(b => b.classList.remove("active"));
+        historyPeriod = button.dataset.range;
+        document.querySelectorAll("[data-range]").forEach(item => item.classList.remove("active"));
         button.classList.add("active");
-        try { await loadChart(); } catch (e) { /* handled by refresh */ }
+        try {
+            await loadHistory();
+        } catch (e) {
+            document.getElementById("history-title").textContent = "Errore nel caricamento del grafico";
+        }
     });
 });
 
+window.addEventListener("resize", () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+        if (lastHistory) renderHistory(lastHistory);
+    }, 150);
+});
+
 (async () => {
-    await Promise.all([refresh(), loadChart()]);
+    await Promise.all([refresh(), loadHistory()]);
     setInterval(refresh, 30000);
-    setInterval(loadChart, 60000);
+    setInterval(loadHistory, 60000);
 })();
 </script>
 </body>

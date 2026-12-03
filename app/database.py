@@ -143,6 +143,19 @@ class Database:
             ).fetchall()
             return [dict(row) for row in rows]
 
+    def get_samples_between(self, start: datetime, end: datetime) -> list[dict]:
+        with self.connect() as db:
+            rows = db.execute(
+                """
+                SELECT sampled_at, indoor_temperature, outdoor_temperature
+                FROM samples
+                WHERE sampled_at >= ? AND sampled_at <= ?
+                ORDER BY sampled_at ASC
+                """,
+                (to_iso(start), to_iso(end)),
+            ).fetchall()
+            return [dict(row) for row in rows]
+
     def count_samples(self) -> int:
         with self.connect() as db:
             row = db.execute("SELECT COUNT(*) AS count FROM samples").fetchone()
