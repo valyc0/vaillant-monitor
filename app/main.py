@@ -31,6 +31,13 @@ logger = logging.getLogger("vaillant")
 # Retention degli snapshot: basta controllare una volta al giorno.
 SNAPSHOT_PRUNE_INTERVAL = 86400
 
+# Il blocco per quota Vaillant viene salvato nel database: un riavvio del
+# container non deve consumare di nuovo la quota (la 403 su /homes ne concede
+# pochissime chiamate).
+QUOTA_RESUME_KEY = "quota_resume_at"
+QUOTA_MESSAGE_KEY = "quota_message"
+QUOTA_ERROR_AT_KEY = "quota_error_at"
+
 settings = load_settings()
 try:
     TZ = ZoneInfo(settings.timezone)
@@ -65,6 +72,49 @@ def utc_now() -> datetime:
     return datetime.now(UTC)
 
 
+def quota_resume_at() -> datetime | None:
+    stored = db.get_metadata(QUOTA_RESUME_KEY)
+    if not stored:
+        return None
+    try:
+        return from_iso(stored)
+    except ValueError:
+        return None
+
+
+def clear_quota_state() -> None:
+    for key in (QUOTA_RESUME_KEY, QUOTA_MESSAGE_KEY, QUOTA_ERROR_AT_KEY):
+        db.clear_metadata(key)
+
+
+def restore_quota_state() -> float:
+    """Reload a persisted quota block and expose it to the dashboard.
+
+    Returns the seconds left before the next attempt (0 when not blocked).
+    """
+    resume_at = quota_resume_at()
+    if resume_at is None:
+        return 0.0
+
+    remaining = (resume_at - utc_now()).total_seconds()
+    if remaining <= 0:
+        clear_quota_state()
+        return 0.0
+
+    monitor.update(
+        {
+            "connected": False,
+            "last_error": db.get_metadata(QUOTA_MESSAGE_KEY),
+            "last_check": db.get_metadata(QUOTA_ERROR_AT_KEY),
+        }
+    )
+    logger.info(
+        "Quota Vaillant ancora esaurita, riprovo tra %s",
+        timedelta(seconds=round(remaining)),
+    )
+    return remaining
+
+
 async def polling_loop() -> None:
     last_full_fetch = 0.0
     last_backup = 0.0
@@ -89,6 +139,7 @@ async def polling_loop() -> None:
                         settings.snapshot_keep_days,
                     )
 
+
         if started - last_backup >= settings.backup_interval:
             last_backup = started
             try:
@@ -99,6 +150,13 @@ async def polling_loop() -> None:
                 logger.exception("Backup database non riuscito")
             else:
                 logger.info("Backup database creato: %s", backup_path)
+
+        cooldown = quota_resume_at()
+        if cooldown is not None:
+            remaining = (cooldown - utc_now()).total_seconds()
+            if remaining > 0:
+                await asyncio.sleep(remaining)
+                continue
 
         full = (started - last_full_fetch) >= settings.full_data_interval
         if full:
@@ -140,6 +198,8 @@ async def polling_loop() -> None:
                     "diagnostics": result["diagnostics"],
                 }
             )
+            if quota_resume_at() is not None:
+                clear_quota_state()
 
             if action in ("started", "stopped"):
                 logger.info(
@@ -190,6 +250,12 @@ async def polling_loop() -> None:
             logger.debug("Dettaglio errore monitoraggio", exc_info=True)
             retry_delay = quota_cooldown_seconds(exc)
             if retry_delay is not None:
+                db.set_metadata(
+                    QUOTA_RESUME_KEY,
+                    to_iso(timestamp + timedelta(seconds=retry_delay)),
+                )
+                db.set_metadata(QUOTA_MESSAGE_KEY, str(exc))
+                db.set_metadata(QUOTA_ERROR_AT_KEY, to_iso(timestamp))
                 logger.warning(
                     "Quota Vaillant esaurita, nuovo tentativo tra %s",
                     timedelta(seconds=round(retry_delay)),
@@ -206,6 +272,7 @@ async def polling_loop() -> None:
 async def lifespan(_: FastAPI):
     db.init()
     db.reconcile()
+    restore_quota_state()
     task = asyncio.create_task(polling_loop())
     try:
         yield
@@ -382,6 +449,7 @@ async def diagnostics():
         "diagnostics": monitor["diagnostics"],
         "samples_stored": db.count_samples(),
         "snapshots_stored": db.count_snapshots(),
+        "quota_resume_at": db.get_metadata(QUOTA_RESUME_KEY),
         "latest_snapshot": db.get_latest_snapshot(),
     }
 

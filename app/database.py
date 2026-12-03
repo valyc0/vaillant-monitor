@@ -318,6 +318,27 @@ class Database:
                 db.execute("VACUUM")
         return removed
 
+    def get_metadata(self, key: str) -> str | None:
+        with self.connect() as db:
+            row = db.execute(
+                "SELECT value FROM metadata WHERE key = ?", (key,)
+            ).fetchone()
+            return row["value"] if row else None
+
+    def set_metadata(self, key: str, value: str) -> None:
+        with self.connect() as db:
+            db.execute(
+                """
+                INSERT INTO metadata(key, value) VALUES (?, ?)
+                ON CONFLICT(key) DO UPDATE SET value = excluded.value
+                """,
+                (key, value),
+            )
+
+    def clear_metadata(self, key: str) -> None:
+        with self.connect() as db:
+            db.execute("DELETE FROM metadata WHERE key = ?", (key,))
+
     def get_state(self) -> dict | None:
         with self.connect() as db:
             row = db.execute("SELECT * FROM state WHERE id = 1").fetchone()

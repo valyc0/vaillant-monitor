@@ -169,6 +169,18 @@ def test_prune_snapshots_removes_rows_older_than_retention(tmp_path):
     assert db.get_snapshots()[0]["payload"]["tag"] == "new"
 
 
+def test_metadata_roundtrip(tmp_path):
+    db = make_db(tmp_path)
+
+    assert db.get_metadata("quota_resume_at") is None
+    db.set_metadata("quota_resume_at", "2026-12-03T22:00:00+00:00")
+    assert db.get_metadata("quota_resume_at") == "2026-12-03T22:00:00+00:00"
+    db.set_metadata("quota_resume_at", "2026-12-03T23:00:00+00:00")
+    assert db.get_metadata("quota_resume_at") == "2026-12-03T23:00:00+00:00"
+    db.clear_metadata("quota_resume_at")
+    assert db.get_metadata("quota_resume_at") is None
+
+
 def test_database_backup_is_valid_and_prunes_old_copies(tmp_path):
     db = make_db(tmp_path)
     start = datetime(2026, 8, 1, 10, 0, tzinfo=UTC)
