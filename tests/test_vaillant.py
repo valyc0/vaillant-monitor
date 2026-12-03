@@ -12,6 +12,7 @@ from app.vaillant import (
     extract_climate,
     find_explicit,
     normalize_bool,
+    quota_cooldown_seconds,
 )
 
 
@@ -25,6 +26,23 @@ def test_normalize_bool_variants():
     assert normalize_bool(0) is False
     assert normalize_bool(2) is None
     assert normalize_bool("qualcosa") is None
+
+
+def test_quota_cooldown_parses_replenish_time():
+    exc = RuntimeError(
+        '403: {"statusCode":403,"message":"Out of call volume quota. '
+        'Quota will be replenished in 00:32:19."}'
+    )
+    assert quota_cooldown_seconds(exc) == 32 * 60 + 19 + 30
+
+
+def test_quota_cooldown_without_time_uses_fallback():
+    exc = RuntimeError("Quota Exceeded")
+    assert quota_cooldown_seconds(exc) == 3 * 60 * 60
+
+
+def test_quota_cooldown_ignores_other_errors():
+    assert quota_cooldown_seconds(RuntimeError("Connection reset")) is None
 
 
 def test_find_explicit_burner_field():

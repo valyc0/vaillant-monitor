@@ -16,7 +16,11 @@ from app.config import load_settings
 from app.database import Database
 from app.history import build_history, make_buckets
 from app.timeutil import UTC, format_local, from_iso, local_day_bounds, to_iso
-from app.vaillant import BurnerDetectionError, VaillantClient
+from app.vaillant import (
+    BurnerDetectionError,
+    VaillantClient,
+    quota_cooldown_seconds,
+)
 
 logging.basicConfig(
     level=os.getenv("LOG_LEVEL", "INFO").upper(),
@@ -62,6 +66,7 @@ async def polling_loop() -> None:
         full = (started - last_full_fetch) >= settings.full_data_interval
         if full:
             last_full_fetch = started
+        retry_delay = None
         try:
             result = await asyncio.wait_for(
                 client.get_status(full=full), timeout=settings.api_timeout
@@ -146,9 +151,18 @@ async def polling_loop() -> None:
             )
             logger.error("Errore monitoraggio Vaillant: %s", exc)
             logger.debug("Dettaglio errore monitoraggio", exc_info=True)
+            retry_delay = quota_cooldown_seconds(exc)
+            if retry_delay is not None:
+                logger.warning(
+                    "Quota Vaillant esaurita, nuovo tentativo tra %s",
+                    timedelta(seconds=round(retry_delay)),
+                )
 
         elapsed = asyncio.get_running_loop().time() - started
-        await asyncio.sleep(max(1.0, settings.poll_interval - elapsed))
+        sleep_for = max(1.0, settings.poll_interval - elapsed)
+        if retry_delay is not None:
+            sleep_for = max(sleep_for, retry_delay)
+        await asyncio.sleep(sleep_for)
 
 
 @asynccontextmanager

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from datetime import datetime, timedelta, timezone
 from enum import Enum
 from typing import Any, Iterator
@@ -12,6 +13,24 @@ from myPyllant.models import System
 from app.config import Settings
 
 logger = logging.getLogger(__name__)
+
+QUOTA_REPLENISH_RE = re.compile(
+    r"replenished in\s+(\d+):(\d{2}):(\d{2})", re.IGNORECASE
+)
+QUOTA_FALLBACK_SECONDS = 3 * 60 * 60
+QUOTA_BUFFER_SECONDS = 30
+
+
+def quota_cooldown_seconds(exc: BaseException) -> float | None:
+    message = str(exc)
+    if "quota" not in message.lower():
+        return None
+    match = QUOTA_REPLENISH_RE.search(message)
+    if match is None:
+        return float(QUOTA_FALLBACK_SECONDS)
+    hours, minutes, seconds = (int(part) for part in match.groups())
+    total = hours * 3600 + minutes * 60 + seconds
+    return float(total + QUOTA_BUFFER_SECONDS)
 
 
 class BurnerDetectionError(RuntimeError):
