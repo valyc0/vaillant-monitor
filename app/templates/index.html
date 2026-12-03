@@ -142,10 +142,30 @@
         color: white;
     }
     .chart-card {
+        position: relative;
         background: var(--card);
         border: 1px solid var(--line);
         border-radius: 12px;
         padding: 16px;
+    }
+    .chart-crosshair {
+        position: absolute;
+        display: none;
+        width: 0;
+        border-left: 1px dashed var(--muted);
+        pointer-events: none;
+        z-index: 2;
+    }
+    .chart-crosshair.visible { display: block; }
+    .crosshair-label {
+        position: absolute;
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        padding: 2px 6px;
+        color: var(--text);
+        font-size: 11px;
+        white-space: nowrap;
     }
     .chart-head {
         display: flex;
@@ -295,6 +315,10 @@
             <div class="chart-stats" id="ignition-stats"></div>
         </div>
         <svg id="ignition-chart" class="chart-svg" role="img" aria-label="Tempi di accensione"></svg>
+
+        <div class="chart-crosshair" id="chart-crosshair" aria-hidden="true">
+            <span class="crosshair-label" id="crosshair-label"></span>
+        </div>
     </div>
 
     <h2>Ultime accensioni</h2>
@@ -672,6 +696,10 @@ function renderTemperatureChart(data) {
     const cardColor = themeColor("--card", "#ffffff");
     const lineColor = themeColor("--line", "#e4e8eb");
     const okColor = themeColor("--ok", "#1f8a4c");
+    const card = svg.closest(".chart-card");
+    const ignitionSvg = document.getElementById("ignition-chart");
+    const overlay = document.getElementById("chart-crosshair");
+    const overlayLabel = document.getElementById("crosshair-label");
     let hover = null;
 
     function clearHover() {
@@ -679,6 +707,7 @@ function renderTemperatureChart(data) {
             hover.remove();
             hover = null;
         }
+        if (overlay) overlay.classList.remove("visible");
     }
 
     function showHover(event) {
@@ -693,10 +722,29 @@ function renderTemperatureChart(data) {
         const point = points[index];
         const xPos = x(index);
         const group = svgEl("g", { "pointer-events": "none" });
-        group.appendChild(svgEl("line", {
-            x1: xPos, x2: xPos, y1: padT, y2: padT + innerH,
-            stroke: textColor, "stroke-width": 1, "stroke-dasharray": "3 3"
-        }));
+
+        if (card && ignitionSvg && overlay && overlayLabel) {
+            const cardRect = card.getBoundingClientRect();
+            const ignitionRect = ignitionSvg.getBoundingClientRect();
+            const scaleY = rect.height / height;
+            const top = rect.top - cardRect.top + padT * scaleY;
+            const bottom = ignitionRect.bottom - cardRect.top - padB * scaleY;
+            const left = rect.left - cardRect.left + (xPos / width) * rect.width;
+            overlay.style.top = top + "px";
+            overlay.style.height = Math.max(1, bottom - top) + "px";
+            overlay.style.left = left + "px";
+            overlay.classList.add("visible");
+
+            const seconds = point.burner_seconds || 0;
+            overlayLabel.textContent = seconds > 0
+                ? "Acceso " + duration(seconds)
+                : "Spento";
+            const labelTop = ignitionRect.top - cardRect.top + 6 - top;
+            const fitsRight = left + 8 + 110 < cardRect.width;
+            overlayLabel.style.top = labelTop + "px";
+            overlayLabel.style.left = fitsRight ? "8px" : "-8px";
+            overlayLabel.style.transform = fitsRight ? "none" : "translateX(-100%)";
+        }
 
         [["indoor", indoorColor], ["outdoor", outdoorColor]].forEach(([key, color]) => {
             if (point[key] == null) return;
@@ -744,10 +792,12 @@ function renderTemperatureChart(data) {
         hover = group;
     }
 
-    svg.onpointermove = showHover;
-    svg.onpointerdown = showHover;
-    svg.onpointerleave = clearHover;
-    svg.onpointercancel = clearHover;
+    if (card) {
+        card.onpointermove = showHover;
+        card.onpointerdown = showHover;
+        card.onpointerleave = clearHover;
+        card.onpointercancel = clearHover;
+    }
 }
 
 function renderIgnitionChart(data) {
