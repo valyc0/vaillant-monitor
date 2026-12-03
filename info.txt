@@ -1,0 +1,1034 @@
+cerca app github vaillant
+
+Ho trovato diversi progetti su GitHub dedicati a Vaillant, soprattutto per controllare caldaie e pompe di calore tramite domotica.
+
+I migliori progetti
+File:New Home Assistant logo.svg - Wikimedia Commons
+ 
+1. myPyllant – Home Assistant
+
+Consigliato
+Permette di controllare caldaie e pompe di calore Vaillant, temperature, acqua calda e programmi.
+
+GitHub – myPyllant 
+Homey Icon & Logo | Dashboard Icons & Logos
+ 
+2. Homey Vaillant App
+
+Integrazione con l'API myVaillant per controllare gli impianti tramite Homey.
+
+GitHub – Homey Vaillant 
+ECO 305 Professional eBUS Gateway
+ 
+3. Vaillant eBUS
+
+Integrazione locale senza cloud per controllare alcuni impianti Vaillant.
+
+GitHub – Progetti Vaillant eBUS 
+Una domanda per trovare l'app giusta
+Cosa cerchi esattamente?
+
+A) App Android/iPhone alternativa a myVaillant.
+
+B) App per controllare la caldaia Vaillant.
+
+C) Integrazione con Home Assistant.
+
+D) App per controllare una pompa di calore aroTHERM.
+
+E) Progetto GitHub per creare una tua app Vaillant.
+
+Se mi dici quale ti interessa e il modello della caldaia, posso individuare il progetto GitHub più adatto.
+
+
+studiando https://github.com/signalkraft/mypyllant-component?utm_source=chatgpt.com si puo generare una piccola app che gira in docker che tramite variabile ambiente prende user e pass per connettersi l'app di vaillant e mi faccia vedere solo storico delle accensioni e per quanto tempo
+
+Sì, assolutamente. Possiamo realizzare una piccola applicazione autonoma, eseguibile con Docker e Docker Compose, che si collega al servizio myVAILLANT e mostra esclusivamente lo storico delle accensioni della caldaia.
+
+La cosa interessante è che possiamo riutilizzare il lavoro del progetto signalkraft/mypyllant-component , senza dover reinventare l'autenticazione e l'accesso ai dati Vaillant.
+
+Ho verificato che il progetto:
+
+Utilizza le credenziali dell'account myVAILLANT.
+
+Supporta diverse caldaie ecoTEC e pompe di calore aroTHERM.
+
+Espone informazioni sullo stato operativo dei circuiti.
+
+Dispone di funzioni di esportazione dei dati storici.
+
+Segnala limiti di frequenza e quote sulle richieste API Vaillant. 
+
+GitHub
+
+Come la realizzerei
+Vaillant Ignition Monitor
+Esempio dell'interfaccia prevista
+
+Accensioni oggi
+
+18
+Tempo totale oggi
+
+5h 42m
+Media accensione
+
+19 min
+Ultima accensione
+
+10:42
+Storico accensioni
+
+Inizio
+
+Fine
+
+Durata
+
+06:15
+
+06:34
+
+19 min
+
+07:10
+
+07:28
+
+18 min
+
+08:42
+
+09:03
+
+21 min
+
+10:15
+
+10:42
+
+27 min
+
+Dati dimostrativi, non rilevati da una caldaia reale.
+
+Architettura tecnica
+Utilizzerei:
+
+Python + FastAPI per comunicare con myPyllant.
+
+SQLite per memorizzare lo storico.
+
+HTML + Bootstrap per una piccola interfaccia web.
+
+Docker Compose per avviare tutto con un comando.
+
+Un processo periodico per rilevare i cambiamenti di stato.
+
+Configurazione Docker
+Ad esempio:
+
+
+env
+VAILLANT_USERNAME=email@example.com
+VAILLANT_PASSWORD=password
+VAILLANT_BRAND=vaillant
+VAILLANT_COUNTRY=italy
+
+POLL_INTERVAL=300
+TIMEZONE=Europe/Rome
+La raccolta avverrebbe ogni 5 minuti, evitando interrogazioni troppo frequenti che potrebbero causare blocchi o superamento delle quote API.
+
+Una precisazione importante sullo storico: la libreria myPyllant supporta l'esportazione di dati storici, ma dobbiamo verificare se i dati restituiti comprendono effettivamente le transizioni di accensione e spegnimento della tua caldaia. Se non sono disponibili, registreremo le transizioni da quando l'applicazione viene avviata. Non possiamo quindi garantire uno storico retroattivo delle accensioni.
+
+Mi servono solo due informazioni
+Modello della caldaia: ad esempio ecoTEC Plus, ecoTEC Pro, aroTHERM oppure altro?
+
+Cosa consideriamo accensione? Il passaggio dello stato del bruciatore da OFF a ON, oppure l'attivazione del riscaldamento anche quando la caldaia è in standby?
+
+Con queste informazioni posso prepararti il progetto completo, con Dockerfile, docker-compose.yml, .env e interfaccia web, pronto da avviare con:
+
+
+bash
+docker compose up -d
+L'obiettivo è un'app indipendente da Home Assistant, in sola lettura e dedicata esclusivamente allo storico delle accensioni.
+
+
+ecotec intro bruciatore
+
+Perfetto. Allora il progetto sarà molto più semplice: Vaillant ecoTEC intro – monitoraggio del bruciatore.
+
+La logica sarà questa:
+
+Collegamento all'account myVAILLANT.
+
+Lettura dello stato del bruciatore.
+
+Rilevamento della transizione OFF → ON (inizio accensione).
+
+Rilevamento della transizione ON → OFF (fine accensione).
+
+Calcolo della durata e salvataggio su SQLite.
+
+Funzionalità previste
+Numero di accensioni giornaliere.
+
+Ore e minuti di funzionamento.
+
+Durata media di ogni accensione.
+
+Storico giornaliero, settimanale e mensile.
+
+Tabella con ora di inizio, fine e durata.
+
+Grafico delle accensioni.
+
+Nota tecnica: myPyllant permette di recuperare dati storici tramite get_data_by_device(), ma dobbiamo verificare che per il tuo ecoTEC intro sia esposto proprio il dato del bruciatore. In alternativa useremo il monitoraggio periodico dello stato. 
+
+GitHub
++1
+
+Un ultimo dettaglio importante
+Che frequenza di rilevamento preferisci?
+
+1. Frequenza di controllo
+
+
+30 secondi – più preciso
+
+1 minuto – consigliato
+
+5 minuti – meno richieste API
+2. Storico
+
+
+Solo da quando avvio Docker
+
+Recupero storico disponibile + monitoraggio futuro
+Io sceglierei un minuto, con recupero dello storico disponibile.
+
+
+Imposta il monitoraggio ecoTEC intro con intervallo di 300 secondi e modalità storico: live. Prepara il progetto Docker completo.
+
+Procediamo con la versione Vaillant Ignition Monitor 1.0.
+
+Ho definito la configurazione:
+
+Vaillant ecoTEC intro
+
+Configurazione definita
+Parametro
+
+Valore
+
+Collegamento
+
+myVAILLANT
+
+Autenticazione
+
+Variabili ambiente
+
+Intervallo
+
+300 secondi
+
+Modalità storico
+
+Solo live
+
+Database
+
+SQLite persistente
+
+Interfaccia
+
+Web responsive
+
+Porta
+
+8080
+
+Fuso orario
+
+Europe/Rome
+
+Comandi alla caldaia
+
+Nessuno
+
+Una precisazione importante: la libreria distingue le statistiche RTS (cicli ON/OFF e ore di funzionamento) dai dati energetici. Non dobbiamo confondere questi dati aggregati con gli eventi individuali. L'app registrerà gli eventi da quando viene avviata, usando le transizioni dello stato del bruciatore quando disponibili. 
+
+myPyllant Library & Home Assistant Component
++1
+
+C'è anche una limitazione da tenere presente: non ho una conferma documentale che l'ecoTEC intro esponga lo stato del bruciatore attraverso myVAILLANT. Per questo il programma prevederà una modalità diagnostica: se non individua un dato affidabile, mostrerà un errore invece di inventare accensioni.
+
+1. Struttura del progetto
+
+text
+vaillant-monitor/
+├── app/
+│   ├── __init__.py
+│   ├── main.py
+│   ├── vaillant.py
+│   ├── database.py
+│   └── templates/
+│       └── index.html
+├── data/
+├── Dockerfile
+├── docker-compose.yml
+├── requirements.txt
+├── .env
+└── .gitignore
+2. Configurazione
+requirements.txt
+
+
+text
+fastapi
+uvicorn[standard]
+myPyllant
+jinja2
+python-dotenv
+.env
+
+
+env
+VAILLANT_USERNAME=la_tua_email
+VAILLANT_PASSWORD=la_tua_password
+VAILLANT_BRAND=vaillant
+VAILLANT_COUNTRY=italy
+
+POLL_INTERVAL=300
+TIMEZONE=Europe/Rome
+
+DATABASE_PATH=/data/vaillant.db
+WEB_PORT=8080
+docker-compose.yml
+
+
+yaml
+services:
+  vaillant-monitor:
+    build: .
+    container_name: vaillant-monitor
+    restart: unless-stopped
+
+    ports:
+      - "${WEB_PORT:-8080}:8080"
+
+    env_file:
+      - .env
+
+    volumes:
+      - ./data:/data
+
+    environment:
+      TZ: Europe/Rome
+Dockerfile
+
+
+dockerfile
+FROM python:3.12-slim
+
+WORKDIR /app
+
+COPY requirements.txt .
+
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY app ./app
+
+EXPOSE 8080
+
+CMD ["uvicorn", "app.main:app", \
+     "--host", "0.0.0.0", \
+     "--port", "8080"]
+.gitignore
+
+
+text
+.env
+data/
+__pycache__/
+*.pyc
+3. Database SQLite
+app/database.py
+
+Gestisce le accensioni e gli spegnimenti, mantenendo lo storico anche dopo il riavvio del container.
+
+
+python
+import sqlite3
+import os
+
+DB = os.getenv("DATABASE_PATH", "/data/vaillant.db")
+
+
+def connect():
+    os.makedirs(os.path.dirname(DB), exist_ok=True)
+    conn = sqlite3.connect(DB)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def init_db():
+    with connect() as db:
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                started_at TEXT NOT NULL,
+                ended_at TEXT,
+                duration_seconds INTEGER
+            )
+        """)
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS state (
+                id INTEGER PRIMARY KEY CHECK(id=1),
+                burner_on INTEGER NOT NULL,
+                checked_at TEXT NOT NULL
+            )
+        """)
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS metadata (
+                key TEXT PRIMARY KEY,
+                value TEXT
+            )
+        """)
+
+
+def update_state(on, timestamp):
+    with connect() as db:
+        previous = db.execute(
+            "SELECT burner_on FROM state WHERE id=1"
+        ).fetchone()
+
+        if previous is None:
+            if on:
+                db.execute(
+                    "INSERT INTO events(started_at) VALUES (?)",
+                    (timestamp,)
+                )
+            db.execute("""
+                INSERT INTO state(id, burner_on, checked_at)
+                VALUES (1, ?, ?)
+            """, (int(on), timestamp))
+            return "initial"
+
+        old = bool(previous["burner_on"])
+
+        if old != on:
+            if on:
+                db.execute(
+                    "INSERT INTO events(started_at) VALUES (?)",
+                    (timestamp,)
+                )
+            else:
+                event = db.execute("""
+                    SELECT id, started_at FROM events
+                    WHERE ended_at IS NULL
+                    ORDER BY id DESC LIMIT 1
+                """).fetchone()
+
+                if event:
+                    from datetime import datetime
+                    start = datetime.fromisoformat(event["started_at"])
+                    end = datetime.fromisoformat(timestamp)
+                    duration = max(0, int((end - start).total_seconds()))
+
+                    db.execute("""
+                        UPDATE events
+                        SET ended_at=?, duration_seconds=?
+                        WHERE id=?
+                    """, (timestamp, duration, event["id"]))
+
+        db.execute("""
+            UPDATE state
+            SET burner_on=?, checked_at=?
+            WHERE id=1
+        """, (int(on), timestamp))
+
+        return "changed" if old != on else "unchanged"
+
+
+def get_events(limit=500):
+    with connect() as db:
+        return [
+            dict(r) for r in db.execute("""
+                SELECT * FROM events
+                ORDER BY started_at DESC LIMIT ?
+            """, (limit,))
+        ]
+
+
+def get_state():
+    with connect() as db:
+        row = db.execute(
+            "SELECT * FROM state WHERE id=1"
+        ).fetchone()
+        return dict(row) if row else None
+
+
+def get_totals():
+    with connect() as db:
+        row = db.execute("""
+            SELECT
+                COUNT(*) AS starts,
+                COALESCE(SUM(duration_seconds), 0) AS seconds
+            FROM events
+            WHERE date(started_at, 'localtime') =
+                  date('now', 'localtime')
+        """).fetchone()
+        return dict(row)
+4. Collegamento a Vaillant
+app/vaillant.py
+
+Questa parte usa direttamente la libreria ufficiale del progetto open source myPyllant.
+
+La ricerca dello stato è volutamente prudente: considera soltanto campi che sembrano descrivere esplicitamente la fiamma o il bruciatore e che restituiscono un valore ON/OFF riconoscibile.
+
+
+python
+import os
+import asyncio
+from myPyllant.api import MyPyllantAPI
+
+CANDIDATES = {
+    "burner",
+    "burner_state",
+    "burner_status",
+    "flame",
+    "flame_state",
+    "flame_status",
+    "combustion",
+    "combustion_state",
+}
+
+
+def normalize(value):
+    if isinstance(value, bool):
+        return value
+
+    if isinstance(value, str):
+        value = value.strip().lower()
+
+        if value in ("on", "true", "1", "active", "running"):
+            return True
+
+        if value in ("off", "false", "0", "inactive", "stopped"):
+            return False
+
+    return None
+
+
+def find_burner_status(obj, path=""):
+    found = []
+
+    if isinstance(obj, dict):
+        for key, value in obj.items():
+            current = f"{path}.{key}" if path else key
+            normalized = normalize(value)
+
+            if key.lower() in CANDIDATES and normalized is not None:
+                found.append((current, normalized))
+
+            found.extend(find_burner_status(value, current))
+
+    elif isinstance(obj, list):
+        for i, value in enumerate(obj):
+            found.extend(
+                find_burner_status(value, f"{path}[{i}]")
+            )
+
+    return found
+
+
+async def read_burner():
+    username = os.environ["VAILLANT_USERNAME"]
+    password = os.environ["VAILLANT_PASSWORD"]
+    brand = os.getenv("VAILLANT_BRAND", "vaillant")
+    country = os.getenv("VAILLANT_COUNTRY", "italy")
+
+    async with MyPyllantAPI(
+        username, password, brand, country
+    ) as api:
+
+        async for system in api.get_systems(include_rts=True):
+            objects = [system.prepare_dict()]
+
+            for device in system.devices:
+                objects.append(device.prepare_dict())
+
+            found = []
+
+            for obj in objects:
+                found.extend(find_burner_status(obj))
+
+            # Non accettare risultati ambigui.
+            values = set(value for _, value in found)
+
+            if len(values) == 1:
+                return {
+                    "burner_on": values.pop(),
+                    "source": [path for path, _ in found],
+                    "devices": len(system.devices),
+                }
+
+            if len(values) > 1:
+                raise RuntimeError(
+                    "Stati del bruciatore discordanti: "
+                    + str(found)
+                )
+
+            raise RuntimeError(
+                "Nessun campo ON/OFF del bruciatore trovato. "
+                "Campi candidati: " + str(found)
+            )
+
+    raise RuntimeError("Nessun impianto Vaillant trovato")
+Nota: questo è un adattatore iniziale, non una garanzia che il campo esista nell'ecoTEC intro. Se l'API espone il dato con un nome differente, sarà necessario aggiungere il mapping corretto dopo aver analizzato la risposta reale. Non vengono utilizzati comandi di scrittura.
+
+5. Processo di monitoraggio e API web
+app/main.py
+
+
+python
+import os
+import asyncio
+import logging
+
+from datetime import datetime
+from zoneinfo import ZoneInfo
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request
+from fastapi.responses import HTMLResponse
+from fastapi.templating import Jinja2Templates
+
+from app.database import (
+    init_db, update_state, get_events,
+    get_state, get_totals
+)
+from app.vaillant import read_burner
+
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger("vaillant")
+
+INTERVAL = int(os.getenv("POLL_INTERVAL", "300"))
+TZ = ZoneInfo(os.getenv("TIMEZONE", "Europe/Rome"))
+
+templates = Jinja2Templates(directory="app/templates")
+
+monitor = {
+    "connected": False,
+    "last_error": None,
+    "last_check": None,
+    "source": [],
+}
+
+
+def now():
+    return datetime.now(TZ)
+
+
+async def polling_loop():
+    while True:
+        try:
+            result = await read_burner()
+
+            timestamp = now().isoformat()
+            update_state(result["burner_on"], timestamp)
+
+            monitor.update({
+                "connected": True,
+                "last_error": None,
+                "last_check": timestamp,
+                "source": result["source"],
+            })
+
+            logger.info(
+                "Bruciatore: %s",
+                "ON" if result["burner_on"] else "OFF"
+            )
+
+        except Exception as exc:
+            monitor["connected"] = False
+            monitor["last_error"] = str(exc)
+            logger.exception("Errore monitoraggio Vaillant")
+
+        await asyncio.sleep(INTERVAL)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    init_db()
+    task = asyncio.create_task(polling_loop())
+    yield
+    task.cancel()
+    try:
+        await task
+    except asyncio.CancelledError:
+        pass
+
+
+app = FastAPI(
+    title="Vaillant Ignition Monitor",
+    lifespan=lifespan
+)
+
+
+@app.get("/", response_class=HTMLResponse)
+async def home(request: Request):
+    return templates.TemplateResponse(
+        request=request,
+        name="index.html"
+    )
+
+
+@app.get("/api/status")
+async def status():
+    state = get_state()
+
+    return {
+        **monitor,
+        "burner_on": (
+            bool(state["burner_on"]) if state else None
+        ),
+        "checked_at": (
+            state["checked_at"] if state else None
+        ),
+        "poll_interval": INTERVAL,
+    }
+
+
+@app.get("/api/summary")
+async def summary():
+    totals = get_totals()
+    events = get_events(500)
+    state = get_state()
+
+    active = (
+        bool(state["burner_on"]) if state else False
+    )
+
+    seconds = totals["seconds"]
+
+    if active and events and events[0]["ended_at"] is None:
+        start = datetime.fromisoformat(events[0]["started_at"])
+        seconds += max(0, int((now() - start).total_seconds()))
+
+    return {
+        "starts_today": totals["starts"],
+        "seconds_today": seconds,
+        "active": active,
+        "average_seconds": (
+            seconds // totals["starts"]
+            if totals["starts"] else 0
+        ),
+    }
+
+
+@app.get("/api/events")
+async def events():
+    return get_events(500)
+
+
+@app.get("/api/health")
+async def health():
+    return {
+        "status": "ok",
+        "monitor_connected": monitor["connected"],
+    }
+app/__init__.py
+
+
+python
+6. Interfaccia web
+app/templates/index.html
+
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vaillant Ignition Monitor</title>
+
+<style>
+body {
+    font-family: Arial, sans-serif;
+    background: #f3f5f7;
+    color: #263238;
+    margin: 0;
+    padding: 20px;
+}
+.container {
+    max-width: 1000px;
+    margin: auto;
+}
+h1 { color: #e85b22; }
+.cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit,minmax(180px,1fr));
+    gap: 15px;
+}
+.card {
+    background: white;
+    padding: 20px;
+    border-radius: 12px;
+    box-shadow: 0 2px 8px #0001;
+}
+.value {
+    font-size: 30px;
+    font-weight: bold;
+    margin-top: 10px;
+}
+table {
+    width: 100%;
+    border-collapse: collapse;
+    background: white;
+    margin-top: 20px;
+}
+th,td {
+    padding: 12px;
+    text-align: left;
+    border-bottom: 1px solid #eee;
+}
+.status {
+    padding: 12px;
+    border-radius: 8px;
+    background: white;
+    margin: 15px 0;
+}
+.error { color: #b42318; }
+small { color: #777; }
+</style>
+</head>
+
+<body>
+<div class="container">
+
+<h1>🔥 Vaillant Ignition Monitor</h1>
+<p>ecoTEC intro – Storico accensioni</p>
+
+<div class="status" id="status">Connessione in corso...</div>
+
+<div class="cards">
+    <div class="card">
+        <small>Accensioni oggi</small>
+        <div class="value" id="starts">-</div>
+    </div>
+
+    <div class="card">
+        <small>Funzionamento oggi</small>
+        <div class="value" id="duration">-</div>
+    </div>
+
+    <div class="card">
+        <small>Durata media</small>
+        <div class="value" id="average">-</div>
+    </div>
+
+    <div class="card">
+        <small>Bruciatore</small>
+        <div class="value" id="burner">-</div>
+    </div>
+</div>
+
+<h2>Ultime accensioni</h2>
+
+<table>
+<thead>
+<tr>
+    <th>Inizio</th>
+    <th>Fine</th>
+    <th>Durata</th>
+</tr>
+</thead>
+<tbody id="events"></tbody>
+</table>
+
+<p><small id="updated"></small></p>
+
+</div>
+
+<script>
+function duration(seconds) {
+    if (seconds == null) return "In corso";
+
+    const h = Math.floor(seconds / 3600);
+    const m = Math.floor((seconds % 3600) / 60);
+
+    return h + "h " + m + "m";
+}
+
+async function refresh() {
+    try {
+        const [s, st, ev] = await Promise.all([
+            fetch("/api/summary").then(r => r.json()),
+            fetch("/api/status").then(r => r.json()),
+            fetch("/api/events").then(r => r.json())
+        ]);
+
+        document.getElementById("starts").textContent =
+            s.starts_today;
+
+        document.getElementById("duration").textContent =
+            duration(s.seconds_today);
+
+        document.getElementById("average").textContent =
+            duration(s.average_seconds);
+
+        document.getElementById("burner").textContent =
+            s.active ? "ON" : "OFF";
+
+        const status = document.getElementById("status");
+
+        if (st.connected) {
+            status.textContent = "Connesso · Controllo ogni " +
+                st.poll_interval + " secondi";
+            status.className = "status";
+        } else {
+            status.textContent = "Problema di connessione: " +
+                (st.last_error || "In attesa del primo controllo");
+            status.className = "status error";
+        }
+
+        document.getElementById("updated").textContent =
+            "Ultimo controllo: " + (st.last_check || "Mai");
+
+        document.getElementById("events").innerHTML =
+            ev.map(e => `
+                <tr>
+                    <td>${new Date(e.started_at).toLocaleString("it-IT")}</td>
+                    <td>${e.ended_at ?
+                        new Date(e.ended_at).toLocaleString("it-IT") :
+                        "In corso"}</td>
+                    <td>${duration(e.duration_seconds)}</td>
+                </tr>
+            `).join("");
+
+    } catch (e) {
+        document.getElementById("status").textContent =
+            "Errore nel caricamento della dashboard";
+    }
+}
+
+refresh();
+setInterval(refresh, 30000);
+</script>
+</body>
+</html>
+7. Avvio
+Dalla cartella vaillant-monitor:
+
+
+bash
+mkdir -p data
+docker compose up -d --build
+Per controllare il funzionamento:
+
+
+bash
+docker compose logs -f
+Apri dal browser:
+
+Dashboard Vaillant
+
+http://localhost:8080 
+Da un altro dispositivo della rete: http://IP-DEL-DOCKER:8080 
+
+API disponibili:
+
+/api/status
+
+/api/summary
+
+/api/events
+
+/api/health
+
+8. Due aspetti da non trascurare
+Precisione delle accensioni
+
+Con un controllo ogni 300 secondi:
+
+Le accensioni più brevi di 5 minuti potrebbero non essere rilevate.
+
+L'orario di inizio e fine sarà approssimato alla rilevazione.
+
+Le interruzioni di connessione possono alterare la durata registrata.
+
+Limiti API
+
+Cinque minuti significa 288 controlli al giorno. La libreria segnala che le quote API sono un aspetto importante e che aggiornamenti troppo frequenti possono provocare errori. Il progetto originale ha anche introdotto intervalli predefiniti più conservativi. 
+
+GitHub
++1
+
+Per questo manterrei i 300 secondi richiesti, verificando il comportamento reale dell'account.
+
+Sicurezza: non esporre la porta 8080 direttamente su Internet. La dashboard di questa prima versione non ha autenticazione; usala sulla LAN fidata o dietro un proxy autenticato. Non inserire mai .env su GitHub.
+
+9. Il prossimo passaggio: identificare il sensore reale
+La parte che dobbiamo verificare sulla tua ecoTEC intro è il nome effettivo del parametro che indica la fiamma.
+
+Ti consiglio di fare così:
+
+Avvia il container.
+
+Verifica che l'accesso myVAILLANT funzioni.
+
+Controlla i log.
+
+Se non trova il bruciatore, analizziamo la struttura dei dati restituiti e adattiamo vaillant.py.
+
+Il mio obiettivo è arrivare a una dashboard che registri le accensioni reali, non semplicemente l'attività della caldaia o il consumo energetico.
+
+Repository di riferimento: signalkraft/mypyllant-component  e documentazione myPyllant .
+
+Elaborato per 22s
+
+io oggi ho l'app VR940F  e mi dice quando la caldaia è accesa o no
+
+Ottimo, questa è un'informazione molto utile. Significa che abbiamo già un riferimento per capire quale stato recuperare tramite myVAILLANT.
+
+Il VR 940f non è il modello della caldaia, ma il gateway Internet Vaillant che collega la caldaia all'app. La tua configurazione è quindi:
+
+Gateway: VR940F.
+
+Caldaia: ecoTEC intro.
+
+Applicazione: myVAILLANT.
+
+Possiamo sfruttare lo stesso dato dell'app?
+Probabilmente sì, ma dobbiamo distinguere due informazioni:
+
+Riscaldamento attivo: la caldaia sta soddisfacendo una richiesta di riscaldamento.
+
+Bruciatore acceso: la fiamma è effettivamente attiva.
+
+Non sono necessariamente la stessa cosa. Nei dati esposti da myPyllant troviamo, ad esempio, heating_state, circuit_state ed energy_manager_state, ma non possiamo ancora confermare che siano equivalenti allo stato della fiamma. 
+
+GitHub
++1
+
+Mi serve una cosa per completare il progetto
+Puoi mandarmi uno screenshot dell'app myVAILLANT nella schermata dove vedi se la caldaia è accesa o spenta?
+
+In alternativa, dimmi esattamente quale dicitura visualizzi.
+
+Con questa informazione possiamo cercare di replicare lo stesso indicatore nell'app Docker e registrare:
+
+Ora di accensione.
+
+Ora di spegnimento.
+
+Durata di ogni ciclo.
+
+Numero di accensioni giornaliere.
+
+Ore totali di funzionamento.
+
+Vorrei evitare di consegnarti un'app che registra il riscaldamento attivo spacciandolo per accensione del bruciatore. È proprio questa distinzione che dobbiamo risolvere prima di considerare definitivo il codice.
+
+

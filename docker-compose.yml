@@ -1,0 +1,26 @@
+services:
+  vaillant-monitor:
+    build:
+      context: .
+    image: vaillant-monitor:1.0
+    container_name: vaillant-monitor
+    restart: unless-stopped
+
+    env_file:
+      - .env
+
+    environment:
+      TZ: ${TIMEZONE:-Europe/Rome}
+
+    ports:
+      - "${WEB_PORT:-8080}:8080"
+
+    volumes:
+      - ./data:/data
+
+    user: "${PUID:-1000}:${PGID:-1000}"
+
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL

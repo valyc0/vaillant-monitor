@@ -1,0 +1,317 @@
+from __future__ import annotations
+
+import sqlite3
+from contextlib import contextmanager
+from datetime import datetime
+from pathlib import Path
+from typing import Iterator
+
+from app.timeutil import from_iso, to_iso
+
+
+class Database:
+    """SQLite persistence for burner ON/OFF transitions."""
+
+    def __init__(self, path: str) -> None:
+        self.path = path
+
+    @contextmanager
+    def connect(self) -> Iterator[sqlite3.Connection]:
+        Path(self.path).parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(self.path, timeout=30)
+        conn.row_factory = sqlite3.Row
+        try:
+            conn.execute("PRAGMA busy_timeout = 5000")
+            yield conn
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+
+    def init(self) -> None:
+        with self.connect() as db:
+            db.execute("PRAGMA journal_mode = WAL")
+            db.execute(
+                """
+                CREATE TABLE IF NOT EXISTS events (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    started_at TEXT NOT NULL,
+                    ended_at TEXT,
+                    duration_seconds INTEGER
+                )
+                """
+            )
+            db.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_events_started_at
+                ON events(started_at)
+                """
+            )
+            db.execute(
+                """
+                CREATE TABLE IF NOT EXISTS state (
+                    id INTEGER PRIMARY KEY CHECK(id = 1),
+                    burner_on INTEGER NOT NULL,
+                    checked_at TEXT NOT NULL
+                )
+                """
+            )
+            db.execute(
+                """
+                CREATE TABLE IF NOT EXISTS samples (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    sampled_at TEXT NOT NULL,
+                    burner_on INTEGER NOT NULL,
+                    strategy TEXT,
+                    source TEXT
+                )
+                """
+            )
+            db.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_samples_sampled_at
+                ON samples(sampled_at)
+                """
+            )
+            self._migrate_samples(db)
+            db.execute(
+                """
+                CREATE TABLE IF NOT EXISTS metadata (
+                    key TEXT PRIMARY KEY,
+                    value TEXT
+                )
+                """
+            )
+
+    @staticmethod
+    def _migrate_samples(db: sqlite3.Connection) -> None:
+        columns = {row["name"] for row in db.execute("PRAGMA table_info(samples)")}
+        additions = {
+            "outdoor_temperature": "REAL",
+            "indoor_temperature": "REAL",
+            "indoor_humidity": "REAL",
+            "indoor_zone": "TEXT",
+        }
+        for name, column_type in additions.items():
+            if name not in columns:
+                db.execute(
+                    f"ALTER TABLE samples ADD COLUMN {name} {column_type}"
+                )
+
+    def record_sample(
+        self,
+        on: bool,
+        timestamp: datetime,
+        strategy: str | None,
+        source: list[str] | None,
+        climate: dict | None = None,
+    ) -> None:
+        climate = climate or {}
+        with self.connect() as db:
+            db.execute(
+                """
+                INSERT INTO samples(
+                    sampled_at, burner_on, strategy, source,
+                    outdoor_temperature, indoor_temperature,
+                    indoor_humidity, indoor_zone
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    to_iso(timestamp),
+                    int(on),
+                    strategy,
+                    ", ".join(source or []),
+                    climate.get("outdoor_temperature"),
+                    climate.get("indoor_temperature"),
+                    climate.get("indoor_humidity"),
+                    climate.get("indoor_zone"),
+                ),
+            )
+
+    def get_samples(self, limit: int = 200) -> list[dict]:
+        with self.connect() as db:
+            rows = db.execute(
+                """
+                SELECT * FROM samples
+                ORDER BY sampled_at DESC
+                LIMIT ?
+                """,
+                (limit,),
+            ).fetchall()
+            return [dict(row) for row in rows]
+
+    def count_samples(self) -> int:
+        with self.connect() as db:
+            row = db.execute("SELECT COUNT(*) AS count FROM samples").fetchone()
+            return int(row["count"])
+
+    def get_state(self) -> dict | None:
+        with self.connect() as db:
+            row = db.execute("SELECT * FROM state WHERE id = 1").fetchone()
+            return dict(row) if row else None
+
+    def update_state(self, on: bool, timestamp: datetime) -> str:
+        """Apply a sampled burner state and record transitions.
+
+        Returns one of: initial_on, initial_off, started, stopped, unchanged.
+        """
+        ts = to_iso(timestamp)
+        with self.connect() as db:
+            previous = db.execute(
+                "SELECT burner_on, checked_at FROM state WHERE id = 1"
+            ).fetchone()
+
+            if previous is None:
+                if on:
+                    db.execute(
+                        "INSERT INTO events(started_at) VALUES (?)",
+                        (ts,),
+                    )
+                db.execute(
+                    "INSERT INTO state(id, burner_on, checked_at) VALUES (1, ?, ?)",
+                    (int(on), ts),
+                )
+                return "initial_on" if on else "initial_off"
+
+            was_on = bool(previous["burner_on"])
+            if was_on == on:
+                db.execute(
+                    "UPDATE state SET checked_at = ? WHERE id = 1",
+                    (ts,),
+                )
+                return "unchanged"
+
+            if on:
+                open_event = db.execute(
+                    """
+                    SELECT id FROM events
+                    WHERE ended_at IS NULL
+                    ORDER BY started_at DESC LIMIT 1
+                    """
+                ).fetchone()
+                if open_event is None:
+                    db.execute(
+                        "INSERT INTO events(started_at) VALUES (?)",
+                        (ts,),
+                    )
+                action = "started"
+            else:
+                open_event = db.execute(
+                    """
+                    SELECT id, started_at FROM events
+                    WHERE ended_at IS NULL
+                    ORDER BY started_at DESC LIMIT 1
+                    """
+                ).fetchone()
+                if open_event is not None:
+                    self._close_event(db, open_event["id"], open_event["started_at"], ts)
+                action = "stopped"
+
+            db.execute(
+                "UPDATE state SET burner_on = ?, checked_at = ? WHERE id = 1",
+                (int(on), ts),
+            )
+            return action
+
+    @staticmethod
+    def _close_event(
+        db: sqlite3.Connection, event_id: int, started_at: str, ended_at: str
+    ) -> None:
+        start = from_iso(started_at)
+        end = from_iso(ended_at)
+        duration = max(0, int((end - start).total_seconds()))
+        db.execute(
+            """
+            UPDATE events
+            SET ended_at = ?, duration_seconds = ?
+            WHERE id = ?
+            """,
+            (ended_at, duration, event_id),
+        )
+
+    def reconcile(self) -> None:
+        """Repair the database after an unclean shutdown."""
+        state = self.get_state()
+        with self.connect() as db:
+            open_events = db.execute(
+                """
+                SELECT id, started_at FROM events
+                WHERE ended_at IS NULL
+                ORDER BY started_at ASC
+                """
+            ).fetchall()
+
+            if state is None:
+                return
+
+            checked_at = state["checked_at"]
+            if not open_events:
+                if state["burner_on"]:
+                    db.execute(
+                        "INSERT INTO events(started_at) VALUES (?)",
+                        (checked_at,),
+                    )
+                return
+
+            latest = open_events[-1]
+            for stale in open_events[:-1]:
+                self._close_event(db, stale["id"], stale["started_at"], stale["started_at"])
+
+            if not state["burner_on"]:
+                self._close_event(
+                    db, latest["id"], latest["started_at"], checked_at
+                )
+
+    def get_events(self, limit: int = 100) -> list[dict]:
+        with self.connect() as db:
+            rows = db.execute(
+                """
+                SELECT * FROM events
+                ORDER BY started_at DESC
+                LIMIT ?
+                """,
+                (limit,),
+            ).fetchall()
+            return [dict(row) for row in rows]
+
+    def get_events_between(self, start: datetime, end: datetime) -> list[dict]:
+        start_iso = to_iso(start)
+        end_iso = to_iso(end)
+        with self.connect() as db:
+            rows = db.execute(
+                """
+                SELECT * FROM events
+                WHERE started_at < ?
+                  AND (ended_at IS NULL OR ended_at > ?)
+                ORDER BY started_at ASC
+                """,
+                (end_iso, start_iso),
+            ).fetchall()
+            return [dict(row) for row in rows]
+
+    def summary(
+        self, start: datetime, end: datetime, now: datetime
+    ) -> dict:
+        events = self.get_events_between(start, end)
+        starts = 0
+        seconds = 0
+
+        for event in events:
+            event_start = from_iso(event["started_at"])
+            if start <= event_start < end:
+                starts += 1
+
+            event_end = from_iso(event["ended_at"]) if event["ended_at"] else now
+            overlap_start = max(event_start, start)
+            overlap_end = min(event_end, end)
+            if overlap_end > overlap_start:
+                seconds += int((overlap_end - overlap_start).total_seconds())
+
+        return {
+            "starts": starts,
+            "seconds": seconds,
+            "average_seconds": seconds // starts if starts else 0,
+        }

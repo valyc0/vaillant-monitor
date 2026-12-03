@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vaillant Ignition Monitor</title>
+<style>
+    :root {
+        --brand: #e85b22;
+        --brand-dark: #c74616;
+        --bg: #f3f5f7;
+        --card: #ffffff;
+        --text: #263238;
+        --muted: #6b7780;
+        --line: #e4e8eb;
+        --ok: #1f8a4c;
+        --error: #b42318;
+    }
+    * { box-sizing: border-box; }
+    body {
+        font-family: system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        margin: 0;
+        padding: 24px 16px 48px;
+    }
+    .container { max-width: 1040px; margin: 0 auto; }
+    header { margin-bottom: 18px; }
+    h1 { color: var(--brand); margin: 0 0 4px; font-size: 1.9rem; }
+    h1 span { color: var(--text); font-weight: 500; }
+    h2 { font-size: 1.15rem; margin: 28px 0 12px; }
+    .subtitle { color: var(--muted); margin: 0; }
+    .cards {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+        gap: 14px;
+        margin-top: 18px;
+    }
+    .card {
+        background: var(--card);
+        padding: 18px 20px;
+        border-radius: 12px;
+        box-shadow: 0 2px 10px #0000000d;
+        border: 1px solid var(--line);
+    }
+    .card small { color: var(--muted); font-size: .82rem; }
+    .value { font-size: 1.9rem; font-weight: 700; margin-top: 8px; }
+    .value.on { color: var(--ok); }
+    .status {
+        padding: 12px 16px;
+        border-radius: 10px;
+        background: var(--card);
+        border: 1px solid var(--line);
+        margin: 16px 0 0;
+        font-size: .92rem;
+    }
+    .status.ok { border-left: 4px solid var(--ok); }
+    .status.error { border-left: 4px solid var(--error); color: var(--error); }
+    .status .detail { color: var(--muted); margin-top: 4px; font-size: .85rem; }
+    .toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .toolbar button {
+        border: 1px solid var(--line);
+        background: var(--card);
+        color: var(--text);
+        border-radius: 8px;
+        padding: 6px 12px;
+        cursor: pointer;
+        font-size: .85rem;
+    }
+    .toolbar button.active {
+        background: var(--brand);
+        border-color: var(--brand);
+        color: white;
+    }
+    .chart {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 18px;
+        height: 240px;
+        display: flex;
+        align-items: flex-end;
+        gap: 6px;
+        overflow-x: auto;
+    }
+    .bar-wrap {
+        flex: 1 0 18px;
+        min-width: 18px;
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-end;
+        align-items: center;
+        gap: 6px;
+    }
+    .bar {
+        width: 100%;
+        max-width: 34px;
+        background: linear-gradient(180deg, var(--brand), var(--brand-dark));
+        border-radius: 5px 5px 0 0;
+        min-height: 2px;
+        transition: height .3s ease;
+    }
+    .bar-label { font-size: .65rem; color: var(--muted); white-space: nowrap; }
+    table {
+        width: 100%;
+        border-collapse: collapse;
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        overflow: hidden;
+    }
+    th, td { padding: 11px 14px; text-align: left; border-bottom: 1px solid var(--line); }
+    th { background: #fafbfc; font-size: .8rem; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); }
+    tr:last-child td { border-bottom: none; }
+    .pill { font-size: .75rem; padding: 2px 8px; border-radius: 999px; background: #fff1eb; color: var(--brand-dark); }
+    .pill.live { background: #e7f6ee; color: var(--ok); }
+    .empty { color: var(--muted); text-align: center; padding: 28px; }
+    details { margin-top: 22px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+    summary { cursor: pointer; font-weight: 600; }
+    pre {
+        background: #0f1720;
+        color: #d7e1ea;
+        padding: 14px;
+        border-radius: 10px;
+        overflow: auto;
+        font-size: .78rem;
+        max-height: 360px;
+    }
+    .warning { color: #8a4b00; background: #fff7e6; border: 1px solid #f3d9a6; padding: 10px 12px; border-radius: 8px; margin-top: 10px; font-size: .85rem; }
+    footer { color: var(--muted); font-size: .8rem; margin-top: 26px; }
+    @media (max-width: 560px) {
+        body { padding: 16px 10px 32px; }
+        .value { font-size: 1.5rem; }
+        th, td { padding: 9px 10px; }
+    }
+</style>
+</head>
+<body>
+<div class="container">
+    <header>
+        <h1>Vaillant <span>Ignition Monitor</span></h1>
+        <p class="subtitle">ecoTEC intro &middot; storico accensioni del bruciatore</p>
+    </header>
+
+    <div class="status" id="status">Connessione in corso...</div>
+
+    <div class="cards">
+        <div class="card">
+            <small>Accensioni oggi</small>
+            <div class="value" id="starts">-</div>
+        </div>
+        <div class="card">
+            <small>Funzionamento oggi</small>
+            <div class="value" id="duration">-</div>
+        </div>
+        <div class="card">
+            <small>Durata media</small>
+            <div class="value" id="average">-</div>
+        </div>
+        <div class="card">
+            <small>Bruciatore</small>
+            <div class="value" id="burner">-</div>
+        </div>
+        <div class="card">
+            <small>Temperatura esterna</small>
+            <div class="value" id="outdoor">-</div>
+        </div>
+        <div class="card">
+            <small>Temperatura interna</small>
+            <div class="value" id="indoor">-</div>
+            <small id="indoor-zone"></small>
+        </div>
+        <div class="card">
+            <small>Umidità interna</small>
+            <div class="value" id="humidity">-</div>
+        </div>
+    </div>
+
+    <h2>Ultimi <span id="chart-days">14</span> giorni</h2>
+    <div class="toolbar" style="margin-bottom:10px">
+        <button data-days="7">7 giorni</button>
+        <button data-days="14" class="active">14 giorni</button>
+        <button data-days="30">30 giorni</button>
+        <button data-days="90">90 giorni</button>
+    </div>
+    <div class="chart" id="chart"></div>
+
+    <h2>Ultime accensioni</h2>
+    <table>
+        <thead>
+            <tr>
+                <th>Inizio</th>
+                <th>Fine</th>
+                <th>Durata</th>
+            </tr>
+        </thead>
+        <tbody id="events">
+            <tr><td colspan="3" class="empty">Nessun evento registrato</td></tr>
+        </tbody>
+    </table>
+
+    <h2>Ultimi campionamenti</h2>
+    <table>
+        <thead>
+            <tr>
+                <th>Ora</th>
+                <th>Bruciatore</th>
+                <th>Temp. esterna</th>
+                <th>Temp. interna</th>
+                <th>Umidità</th>
+            </tr>
+        </thead>
+        <tbody id="samples">
+            <tr><td colspan="5" class="empty">Nessun campionamento</td></tr>
+        </tbody>
+    </table>
+
+    <p><small id="updated"></small></p>
+
+    <details>
+        <summary>Diagnostica</summary>
+        <p class="subtitle" style="margin-top:10px">Dati utili per capire quale campo Vaillant viene usato come stato del bruciatore.</p>
+        <pre id="diagnostics">In attesa del primo controllo...</pre>
+    </details>
+
+    <footer>Applicazione in sola lettura. Lo storico inizia dal primo avvio del monitoraggio.</footer>
+</div>
+
+<script>
+const chartDaysEl = document.getElementById("chart-days");
+let chartDays = 14;
+
+function duration(seconds) {
+    if (seconds == null || seconds < 0) return "-";
+    const h = Math.floor(seconds / 3600);
+    const m = Math.floor((seconds % 3600) / 60);
+    if (h === 0) return m + "m";
+    return h + "h " + String(m).padStart(2, "0") + "m";
+}
+
+function escapeHtml(value) {
+    return String(value)
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;")
+        .replaceAll("'", "&#039;");
+}
+
+function localDateTime(iso, timezone) {
+    if (!iso) return "-";
+    try {
+        return new Date(iso).toLocaleString("it-IT", {
+            timeZone: timezone || undefined,
+            year: "numeric", month: "2-digit", day: "2-digit",
+            hour: "2-digit", minute: "2-digit", second: "2-digit"
+        });
+    } catch (e) {
+        return iso;
+    }
+}
+
+function setStatus(st) {
+    const el = document.getElementById("status");
+    if (st.connected) {
+        el.className = "status ok";
+        const strategy = st.strategy === "explicit" ? "fiamma/bruciatore (diretto)" : "richiesta di calore (derivato)";
+        el.innerHTML = "Connesso &middot; controllo ogni " + st.poll_interval +
+            " secondi &middot; stato da " + escapeHtml(strategy) +
+            "<div class='detail'>Ultimo controllo: " +
+            escapeHtml(localDateTime(st.last_check, st.timezone)) + "</div>";
+        if (st.warning) {
+            const warning = document.createElement("div");
+            warning.className = "warning";
+            warning.textContent = st.warning;
+            el.appendChild(warning);
+        }
+    } else {
+        el.className = "status error";
+        el.textContent = "Problema di connessione: " +
+            (st.last_error || "in attesa del primo controllo");
+    }
+}
+
+function renderChart(rows) {
+    const chart = document.getElementById("chart");
+    if (!rows.length) {
+        chart.innerHTML = "<div class='empty'>Nessun dato</div>";
+        return;
+    }
+    const max = Math.max(...rows.map(r => r.seconds), 1);
+    chart.innerHTML = rows.map(row => {
+        const height = Math.max(2, Math.round((row.seconds / max) * 180));
+        const label = row.date.slice(8, 10) + "/" + row.date.slice(5, 7);
+        const title = row.date + " · " + row.starts + " accensioni · " + duration(row.seconds);
+        return "<div class='bar-wrap' title='" + escapeHtml(title) + "'>" +
+            "<div class='bar' style='height:" + height + "px'></div>" +
+            "<div class='bar-label'>" + label + "</div></div>";
+    }).join("");
+}
+
+function formatTemp(value) {
+    if (value == null || Number.isNaN(Number(value))) return "-";
+    return Number(value).toFixed(1) + " °C";
+}
+
+function formatHumidity(value) {
+    if (value == null || Number.isNaN(Number(value))) return "-";
+    return Math.round(Number(value)) + " %";
+}
+
+function renderClimate(status) {
+    const climate = status.climate || {};
+    document.getElementById("outdoor").textContent =
+        formatTemp(climate.outdoor_temperature);
+    document.getElementById("indoor").textContent =
+        formatTemp(climate.indoor_temperature);
+    document.getElementById("humidity").textContent =
+        formatHumidity(climate.indoor_humidity);
+    document.getElementById("indoor-zone").textContent =
+        climate.indoor_zone ? "Zona: " + climate.indoor_zone : "";
+}
+
+function renderSamples(rows) {
+    const tbody = document.getElementById("samples");
+    if (!rows.length) {
+        tbody.innerHTML = "<tr><td colspan='5' class='empty'>Nessun campionamento</td></tr>";
+        return;
+    }
+    tbody.innerHTML = rows.map(row => {
+        const burner = row.burner_on
+            ? "<span class='pill live'>ON</span>"
+            : "<span class='pill'>OFF</span>";
+        return "<tr><td>" + escapeHtml(row.sampled_at_local) + "</td>" +
+            "<td>" + burner + "</td>" +
+            "<td>" + escapeHtml(formatTemp(row.outdoor_temperature)) + "</td>" +
+            "<td>" + escapeHtml(formatTemp(row.indoor_temperature)) + "</td>" +
+            "<td>" + escapeHtml(formatHumidity(row.indoor_humidity)) + "</td></tr>";
+    }).join("");
+}
+
+function renderEvents(rows) {
+    const tbody = document.getElementById("events");
+    if (!rows.length) {
+        tbody.innerHTML = "<tr><td colspan='3' class='empty'>Nessun evento registrato</td></tr>";
+        return;
+    }
+    tbody.innerHTML = rows.map(row => {
+        const end = row.open
+            ? "<span class='pill live'>In corso</span>"
+            : escapeHtml(row.ended_at_local || "-");
+        return "<tr><td>" + escapeHtml(row.started_at_local) + "</td>" +
+            "<td>" + end + "</td>" +
+            "<td>" + escapeHtml(duration(row.duration_seconds)) + "</td></tr>";
+    }).join("");
+}
+
+async function loadChart() {
+    const rows = await fetch("/api/daily?days=" + chartDays).then(r => r.json());
+    renderChart(rows);
+}
+
+async function refresh() {
+    try {
+        const [summary, status, events, samples, diagnostics] = await Promise.all([
+            fetch("/api/summary").then(r => r.json()),
+            fetch("/api/status").then(r => r.json()),
+            fetch("/api/events?limit=100").then(r => r.json()),
+            fetch("/api/samples?limit=100").then(r => r.json()),
+            fetch("/api/diagnostics").then(r => r.json())
+        ]);
+
+        document.getElementById("starts").textContent = summary.starts_today;
+        document.getElementById("duration").textContent = duration(summary.seconds_today);
+        document.getElementById("average").textContent = duration(summary.average_seconds);
+
+        const burner = document.getElementById("burner");
+        burner.textContent = summary.active ? "ON" : "OFF";
+        burner.className = "value" + (summary.active ? " on" : "");
+
+        setStatus(status);
+        renderClimate(status);
+        renderEvents(events);
+        renderSamples(samples);
+
+        document.getElementById("updated").textContent =
+            "Aggiornato: " + new Date().toLocaleTimeString("it-IT");
+
+        document.getElementById("diagnostics").textContent =
+            JSON.stringify(diagnostics, null, 2);
+    } catch (e) {
+        const el = document.getElementById("status");
+        el.className = "status error";
+        el.textContent = "Errore nel caricamento della dashboard";
+    }
+}
+
+document.querySelectorAll("[data-days]").forEach(button => {
+    button.addEventListener("click", async () => {
+        chartDays = Number(button.dataset.days);
+        chartDaysEl.textContent = chartDays;
+        document.querySelectorAll("[data-days]").forEach(b => b.classList.remove("active"));
+        button.classList.add("active");
+        try { await loadChart(); } catch (e) { /* handled by refresh */ }
+    });
+});
+
+(async () => {
+    await Promise.all([refresh(), loadChart()]);
+    setInterval(refresh, 30000);
+    setInterval(loadChart, 60000);
+})();
+</script>
+</body>
+</html>

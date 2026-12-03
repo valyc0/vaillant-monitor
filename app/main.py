@@ -1,0 +1,297 @@
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+from contextlib import asynccontextmanager
+from datetime import datetime, timedelta
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+from fastapi import FastAPI, Query, Request
+from fastapi.responses import HTMLResponse
+from fastapi.templating import Jinja2Templates
+
+from app.config import load_settings
+from app.database import Database
+from app.timeutil import UTC, format_local, from_iso, local_day_bounds, to_iso
+from app.vaillant import BurnerDetectionError, read_burner
+
+logging.basicConfig(
+    level=os.getenv("LOG_LEVEL", "INFO").upper(),
+    format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+)
+logger = logging.getLogger("vaillant")
+
+settings = load_settings()
+try:
+    TZ = ZoneInfo(settings.timezone)
+except Exception as exc:  # pragma: no cover - configuration error
+    raise RuntimeError(f"Timezone non valido: {settings.timezone!r}") from exc
+
+db = Database(settings.database_path)
+templates = Jinja2Templates(
+    directory=str(Path(__file__).resolve().parent / "templates")
+)
+
+monitor: dict = {
+    "connected": False,
+    "last_error": None,
+    "last_check": None,
+    "last_success": None,
+    "strategy": None,
+    "source": [],
+    "signals": [],
+    "warning": None,
+    "climate": None,
+    "system": None,
+    "diagnostics": None,
+}
+
+
+def utc_now() -> datetime:
+    return datetime.now(UTC)
+
+
+async def polling_loop() -> None:
+    while True:
+        started = asyncio.get_running_loop().time()
+        try:
+            result = await asyncio.wait_for(
+                read_burner(settings), timeout=settings.api_timeout
+            )
+            timestamp = utc_now()
+            action = db.update_state(result["on"], timestamp)
+            db.record_sample(
+                result["on"],
+                timestamp,
+                result["strategy"],
+                result["source"],
+                result["climate"],
+            )
+
+            monitor.update(
+                {
+                    "connected": True,
+                    "last_error": None,
+                    "last_check": to_iso(timestamp),
+                    "last_success": to_iso(timestamp),
+                    "strategy": result["strategy"],
+                    "source": result["source"],
+                    "signals": result["signals"],
+                    "warning": result["warning"],
+                    "climate": result["climate"],
+                    "system": result["system"],
+                    "diagnostics": result["diagnostics"],
+                }
+            )
+
+            if action in ("started", "stopped"):
+                logger.info(
+                    "Bruciatore %s (%s: %s)",
+                    "ON" if result["on"] else "OFF",
+                    result["strategy"],
+                    ", ".join(result["source"]),
+                )
+            else:
+                logger.debug(
+                    "Bruciatore %s (%s)",
+                    "ON" if result["on"] else "OFF",
+                    action,
+                )
+        except asyncio.CancelledError:
+            raise
+        except BurnerDetectionError as exc:
+            timestamp = utc_now()
+            monitor.update(
+                {
+                    "connected": False,
+                    "last_error": str(exc),
+                    "last_check": to_iso(timestamp),
+                    "strategy": None,
+                    "source": [],
+                    "signals": [],
+                    "warning": None,
+                    "climate": exc.diagnostics.get("climate"),
+                    "system": exc.diagnostics.get("system"),
+                    "diagnostics": exc.diagnostics,
+                }
+            )
+            logger.error("Rilevamento bruciatore non riuscito: %s", exc)
+        except Exception as exc:
+            timestamp = utc_now()
+            monitor.update(
+                {
+                    "connected": False,
+                    "last_error": str(exc),
+                    "last_check": to_iso(timestamp),
+                    "strategy": None,
+                    "source": [],
+                    "signals": [],
+                    "warning": None,
+                }
+            )
+            logger.error("Errore monitoraggio Vaillant: %s", exc)
+            logger.debug("Dettaglio errore monitoraggio", exc_info=True)
+
+        elapsed = asyncio.get_running_loop().time() - started
+        await asyncio.sleep(max(1.0, settings.poll_interval - elapsed))
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    db.init()
+    db.reconcile()
+    task = asyncio.create_task(polling_loop())
+    try:
+        yield
+    finally:
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+
+
+app = FastAPI(
+    title="Vaillant Ignition Monitor",
+    version="1.0.0",
+    lifespan=lifespan,
+)
+
+
+def serialize_event(event: dict) -> dict:
+    start = from_iso(event["started_at"])
+    end = from_iso(event["ended_at"]) if event["ended_at"] else None
+    duration = event["duration_seconds"]
+    if duration is None and end is None:
+        duration = max(0, int((utc_now() - start).total_seconds()))
+    return {
+        "id": event["id"],
+        "started_at": event["started_at"],
+        "ended_at": event["ended_at"],
+        "duration_seconds": duration,
+        "open": event["ended_at"] is None,
+        "started_at_local": format_local(start, TZ),
+        "ended_at_local": format_local(end, TZ) if end else None,
+    }
+
+
+def serialize_sample(sample: dict) -> dict:
+    sampled_at = from_iso(sample["sampled_at"])
+    return {
+        **sample,
+        "sampled_at_local": format_local(sampled_at, TZ),
+    }
+
+
+@app.get("/", response_class=HTMLResponse)
+async def home(request: Request):
+    return templates.TemplateResponse(request=request, name="index.html")
+
+
+@app.get("/api/status")
+async def status():
+    state = db.get_state()
+    return {
+        **monitor,
+        "burner_on": bool(state["burner_on"]) if state else None,
+        "checked_at": state["checked_at"] if state else None,
+        "poll_interval": settings.poll_interval,
+        "timezone": settings.timezone,
+        "burner_mode": settings.burner_mode,
+    }
+
+
+@app.get("/api/summary")
+async def summary():
+    today = utc_now().astimezone(TZ).date()
+    start, end = local_day_bounds(today, TZ)
+    data = db.summary(start, end, utc_now())
+    state = db.get_state()
+    latest = db.get_events(1)
+
+    return {
+        "date": today.isoformat(),
+        "starts_today": data["starts"],
+        "seconds_today": data["seconds"],
+        "average_seconds": data["average_seconds"],
+        "active": bool(state["burner_on"]) if state else False,
+        "last_event": serialize_event(latest[0]) if latest else None,
+    }
+
+
+@app.get("/api/events")
+async def events(limit: int = Query(default=100, ge=1, le=2000)):
+    return [serialize_event(event) for event in db.get_events(limit)]
+
+
+@app.get("/api/samples")
+async def samples(limit: int = Query(default=100, ge=1, le=5000)):
+    return [serialize_sample(sample) for sample in db.get_samples(limit)]
+
+
+@app.get("/api/daily")
+async def daily(days: int = Query(default=14, ge=1, le=90)):
+    now = utc_now()
+    today = now.astimezone(TZ).date()
+    first_day = today - timedelta(days=days - 1)
+    range_start, _ = local_day_bounds(first_day, TZ)
+    _, range_end = local_day_bounds(today, TZ)
+
+    buckets = {
+        (first_day + timedelta(days=offset)).isoformat(): {
+            "date": (first_day + timedelta(days=offset)).isoformat(),
+            "starts": 0,
+            "seconds": 0,
+        }
+        for offset in range(days)
+    }
+
+    for event in db.get_events_between(range_start, range_end):
+        start = from_iso(event["started_at"])
+        end = from_iso(event["ended_at"]) if event["ended_at"] else now
+
+        local_start = start.astimezone(TZ).date().isoformat()
+        if local_start in buckets:
+            buckets[local_start]["starts"] += 1
+
+        cursor = max(start, range_start)
+        stop = min(end, range_end)
+        while cursor < stop:
+            local_date = cursor.astimezone(TZ).date()
+            _, day_end = local_day_bounds(local_date, TZ)
+            segment_end = min(stop, day_end)
+            if segment_end <= cursor:
+                break
+            key = local_date.isoformat()
+            if key in buckets:
+                buckets[key]["seconds"] += int(
+                    (segment_end - cursor).total_seconds()
+                )
+            cursor = segment_end
+
+    return [buckets[(first_day + timedelta(days=offset)).isoformat()] for offset in range(days)]
+
+
+@app.get("/api/diagnostics")
+async def diagnostics():
+    return {
+        "burner_mode": settings.burner_mode,
+        "poll_interval": settings.poll_interval,
+        "timezone": settings.timezone,
+        "last_check": monitor["last_check"],
+        "last_success": monitor["last_success"],
+        "last_error": monitor["last_error"],
+        "diagnostics": monitor["diagnostics"],
+        "samples_stored": db.count_samples(),
+    }
+
+
+@app.get("/api/health")
+async def health():
+    db.get_state()
+    return {
+        "status": "ok",
+        "monitor_connected": monitor["connected"],
+    }
