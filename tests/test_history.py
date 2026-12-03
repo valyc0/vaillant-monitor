@@ -14,11 +14,13 @@ def test_day_buckets_and_aggregation():
     samples = [
         {
             "sampled_at": "2026-01-02T10:00:00+00:00",
+            "burner_on": 0,
             "indoor_temperature": 20.0,
             "outdoor_temperature": 5.0,
         },
         {
             "sampled_at": "2026-01-02T10:10:00+00:00",
+            "burner_on": 1,
             "indoor_temperature": 22.0,
             "outdoor_temperature": 7.0,
         },
@@ -45,6 +47,7 @@ def test_day_buckets_and_aggregation():
     assert point["outdoor"] == 6.0
     assert point["burner_seconds"] == 1800
     assert point["starts"] == 1
+    assert point["burner_on"] is True
 
 
 def test_open_event_counts_until_now():

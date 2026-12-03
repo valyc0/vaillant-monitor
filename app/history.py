@@ -52,6 +52,7 @@ class Bucket:
     outdoor_count: int = 0
     burner_seconds: int = 0
     starts: int = 0
+    burner_on: bool | None = None
 
     @property
     def indoor(self) -> float | None:
@@ -197,6 +198,10 @@ def build_history(
             bucket.outdoor_sum += float(outdoor)
             bucket.outdoor_count += 1
 
+        burner = sample.get("burner_on")
+        if burner is not None:
+            bucket.burner_on = bool(burner)
+
     for event in events:
         try:
             event_start = from_iso(event["started_at"])
@@ -230,6 +235,7 @@ def build_history(
             "outdoor": bucket.outdoor,
             "burner_seconds": bucket.burner_seconds,
             "starts": bucket.starts,
+            "burner_on": bucket.burner_on,
         }
         for bucket in buckets
     ]

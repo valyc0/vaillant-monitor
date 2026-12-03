@@ -222,7 +222,7 @@ class Database:
         with self.connect() as db:
             rows = db.execute(
                 """
-                SELECT sampled_at, indoor_temperature, outdoor_temperature
+                SELECT sampled_at, burner_on, indoor_temperature, outdoor_temperature
                 FROM samples
                 WHERE sampled_at >= ? AND sampled_at <= ?
                 ORDER BY sampled_at ASC
