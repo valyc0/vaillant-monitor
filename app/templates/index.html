@@ -177,6 +177,7 @@
     }
     .chart-head.sub { margin-top: 18px; }
     .chart-sub, .chart-stats { color: var(--muted); font-size: .82rem; }
+    #ignition-stats { white-space: pre-line; text-align: right; }
     .chart-legend {
         display: flex;
         gap: 16px;
@@ -901,7 +902,7 @@ function renderHistory(data) {
         temperatureStats.push("Temperatura esterna non disponibile");
     }
     document.getElementById("ignition-stats").textContent =
-        temperatureStats.join(" | ");
+        temperatureStats.join("\n");
 
     renderTemperatureChart(data);
     renderIgnitionChart(data);
