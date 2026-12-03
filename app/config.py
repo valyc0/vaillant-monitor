@@ -20,6 +20,7 @@ class Settings:
     backup_interval: int
     backup_keep: int
     backup_dir: str
+    snapshot_keep_days: int
     timezone: str
     database_path: str
     burner_mode: str
@@ -71,6 +72,7 @@ def load_settings() -> Settings:
         backup_interval=_int_env("BACKUP_INTERVAL", 21600, 60),
         backup_keep=_int_env("BACKUP_KEEP", 30, 1),
         backup_dir=os.getenv("BACKUP_DIR", "").strip(),
+        snapshot_keep_days=_int_env("SNAPSHOT_KEEP_DAYS", 0, 0),
         timezone=os.getenv("TIMEZONE", "Europe/Rome").strip(),
         database_path=os.getenv("DATABASE_PATH", "/data/vaillant.db").strip(),
         burner_mode=burner_mode,

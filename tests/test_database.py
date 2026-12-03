@@ -150,6 +150,25 @@ def test_record_and_read_snapshots(tmp_path):
     assert stored_size < 5000
 
 
+def test_prune_snapshots_removes_rows_older_than_retention(tmp_path):
+    db = make_db(tmp_path)
+    now = datetime(2026, 9, 30, 12, 0, tzinfo=UTC)
+
+    db.record_snapshot(
+        now - timedelta(days=40), "system-1", True, "derived", {"tag": "old"}
+    )
+    db.record_snapshot(
+        now - timedelta(days=2), "system-1", False, "derived", {"tag": "new"}
+    )
+
+    assert db.prune_snapshots(0, now) == 0
+    assert db.count_snapshots() == 2
+
+    assert db.prune_snapshots(30, now) == 1
+    assert db.count_snapshots() == 1
+    assert db.get_snapshots()[0]["payload"]["tag"] == "new"
+
+
 def test_database_backup_is_valid_and_prunes_old_copies(tmp_path):
     db = make_db(tmp_path)
     start = datetime(2026, 8, 1, 10, 0, tzinfo=UTC)

@@ -99,6 +99,7 @@ Tutte le variabili si trovano in `.env` (parti da `.env.example`).
 | `BACKUP_INTERVAL` | `21600` | Secondi tra due backup automatici del database. Minimo 60. |
 | `BACKUP_KEEP` | `30` | Numero di backup da conservare; i più vecchi vengono eliminati. |
 | `BACKUP_DIR` | `<cartella DB>/backups` | Cartella dei backup; di default `/data/backups` nel container. |
+| `SNAPSHOT_KEEP_DAYS` | `0` | Giorni di snapshot completi da conservare. `0` disabilita la retention. |
 | `BURNER_MODE` | `auto` | Strategia di rilevamento del bruciatore. Vedi sotto. |
 | `DERIVE_COOLING` | `false` | Se `true`, considera accensione anche la richiesta di raffrescamento. |
 | `API_TIMEOUT` | `120` | Timeout in secondi per ogni chiamata a Vaillant. Minimo 5. |
@@ -155,6 +156,7 @@ curl "http://localhost:8099/api/history?period=week"
 - Tabelle principali: `events`, `state`, `samples`, `snapshots`, `metadata`.
 - Ogni polling salva in `snapshots` il payload di `System.prepare_dict()`: impianto, zone, circuiti, ACS e dispositivi. Ogni `FULL_DATA_INTERVAL` secondi lo snapshot include anche i dati opzionali disponibili (RTS/MPC, energy management, EEBUS, diagnostica e stato connessione).
 - Il payload JSON viene compresso con gzip prima di essere scritto (per questo impianto circa 3 KB per snapshot).
+- Con `SNAPSHOT_KEEP_DAYS` maggiore di zero gli snapshot più vecchi vengono eliminati una volta al giorno e il database viene compattato con `VACUUM` per restituire lo spazio su disco. A `0` (default) gli snapshot restano per sempre.
 - Lo schema viene creato automaticamente al primo avvio e migrato in modo automatico se necessario.
 - `./data` e `.env` sono esclusi da Git.
 
@@ -290,4 +292,4 @@ Cambia `WEB_PORT` in `.env` e riavvia:
 - La precisione delle durate è limitata da `POLL_INTERVAL`.
 - Il rilevamento derivato può sovrastimare o sottostimare le accensioni reali.
 - L'API myVAILLANT può avere limiti di frequenza: non impostare `POLL_INTERVAL` o `FULL_DATA_INTERVAL` troppo bassi.
-- Gli snapshot completi crescono nel tempo. Il payload è compresso, ma non è prevista una retention automatica: per ridurre lo spazio si può svuotare la tabella `snapshots` o eliminare il database.
+- Gli snapshot completi crescono nel tempo (circa 3 KB per polling): imposta `SNAPSHOT_KEEP_DAYS` per limitarli, oppure svuota la tabella `snapshots` o elimina il database.

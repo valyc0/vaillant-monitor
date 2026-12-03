@@ -28,6 +28,9 @@ logging.basicConfig(
 )
 logger = logging.getLogger("vaillant")
 
+# Retention degli snapshot: basta controllare una volta al giorno.
+SNAPSHOT_PRUNE_INTERVAL = 86400
+
 settings = load_settings()
 try:
     TZ = ZoneInfo(settings.timezone)
@@ -65,8 +68,27 @@ def utc_now() -> datetime:
 async def polling_loop() -> None:
     last_full_fetch = 0.0
     last_backup = 0.0
+    last_prune: float | None = None
     while True:
         started = asyncio.get_running_loop().time()
+        if settings.snapshot_keep_days > 0 and (
+            last_prune is None or started - last_prune >= SNAPSHOT_PRUNE_INTERVAL
+        ):
+            last_prune = started
+            try:
+                removed = await asyncio.to_thread(
+                    db.prune_snapshots, settings.snapshot_keep_days
+                )
+            except Exception:
+                logger.exception("Pulizia snapshot non riuscita")
+            else:
+                if removed:
+                    logger.info(
+                        "Eliminati %s snapshot più vecchi di %s giorni",
+                        removed,
+                        settings.snapshot_keep_days,
+                    )
+
         if started - last_backup >= settings.backup_interval:
             last_backup = started
             try:

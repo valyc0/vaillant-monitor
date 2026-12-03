@@ -5,11 +5,11 @@ import json
 import os
 import sqlite3
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Iterator
 
-from app.timeutil import from_iso, to_iso
+from app.timeutil import UTC, from_iso, to_iso
 
 
 class Database:
@@ -293,6 +293,30 @@ class Database:
         with self.connect() as db:
             row = db.execute("SELECT COUNT(*) AS count FROM snapshots").fetchone()
             return int(row["count"])
+
+    def prune_snapshots(
+        self, keep_days: int, now: datetime | None = None
+    ) -> int:
+        """Delete snapshots older than ``keep_days`` and reclaim disk space.
+
+        Returns the number of deleted rows. With ``keep_days`` <= 0 nothing is
+        removed and the retention is considered disabled.
+        """
+        if keep_days <= 0:
+            return 0
+
+        cutoff = (now or datetime.now(UTC)) - timedelta(days=keep_days)
+        with self.connect() as db:
+            cursor = db.execute(
+                "DELETE FROM snapshots WHERE captured_at < ?",
+                (to_iso(cutoff),),
+            )
+            removed = max(0, cursor.rowcount)
+            if removed:
+                # VACUUM cannot run inside an open transaction.
+                db.commit()
+                db.execute("VACUUM")
+        return removed
 
     def get_state(self) -> dict | None:
         with self.connect() as db:
