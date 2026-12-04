@@ -1,7 +1,7 @@
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from app.history import build_history, make_buckets
+from app.history import build_history, make_buckets, make_custom_buckets
 
 UTC_TZ = ZoneInfo("UTC")
 
@@ -93,3 +93,45 @@ def test_invalid_period_falls_back_to_day():
     now = datetime(2026, 1, 8, 12, 0, tzinfo=UTC_TZ)
     buckets = make_buckets("bogus", now, UTC_TZ)
     assert len(buckets) == 48
+
+
+def test_custom_range_buckets_respect_dates():
+    now = datetime(2026, 1, 10, 12, 0, tzinfo=UTC_TZ)
+    buckets = make_custom_buckets(
+        date(2026, 1, 8), date(2026, 1, 9), now, UTC_TZ
+    )
+
+    assert buckets[0].start == datetime(2026, 1, 8, 0, 0, tzinfo=UTC_TZ)
+    assert buckets[-1].end == datetime(2026, 1, 9, 23, 59, 59, tzinfo=UTC_TZ)
+    assert buckets[-1].end <= now
+    assert len(buckets) > 0
+
+
+def test_custom_range_limits_open_event_to_end_date():
+    now = datetime(2026, 1, 10, 12, 0, tzinfo=UTC_TZ)
+    buckets = make_custom_buckets(
+        date(2026, 1, 8), date(2026, 1, 9), now, UTC_TZ
+    )
+    events = [
+        {
+            "started_at": "2026-01-09T22:00:00+00:00",
+            "ended_at": None,
+        }
+    ]
+
+    history = build_history(
+        "custom", buckets, [], events, now, UTC_TZ,
+        end=buckets[-1].end,
+    )
+    assert history["totals"]["seconds"] == 7199
+    assert history["totals"]["starts"] == 1
+    assert history["to"] == "2026-01-09T23:59:59+00:00"
+    assert history["to_local"] == "09/01/2026"
+
+
+def test_custom_range_in_the_future_is_empty():
+    now = datetime(2026, 1, 10, 12, 0, tzinfo=UTC_TZ)
+    buckets = make_custom_buckets(
+        date(2026, 2, 1), date(2026, 2, 5), now, UTC_TZ
+    )
+    assert buckets == []

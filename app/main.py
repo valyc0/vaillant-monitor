@@ -4,7 +4,7 @@ import asyncio
 import logging
 import os
 from contextlib import asynccontextmanager
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -14,7 +14,7 @@ from fastapi.templating import Jinja2Templates
 
 from app.config import load_settings
 from app.database import Database
-from app.history import build_history, make_buckets
+from app.history import build_history, make_buckets, make_custom_buckets
 from app.timeutil import UTC, format_local, from_iso, local_day_bounds, to_iso
 from app.vaillant import (
     BurnerDetectionError,
@@ -372,13 +372,44 @@ async def samples(limit: int = Query(default=100, ge=1, le=5000)):
 
 
 @app.get("/api/history")
-async def history(period: str = Query(default="day", pattern="^(hour|day|week|month|year)$")):
+async def history(
+    period: str = Query(
+        default="day", pattern="^(hour|day|week|month|year|custom)$"
+    ),
+    start: str | None = Query(default=None),
+    end: str | None = Query(default=None),
+):
     now = utc_now()
-    buckets = make_buckets(period, now, TZ)
-    start = buckets[0].start if buckets else now
-    samples = db.get_samples_between(start, now)
-    events = db.get_events_between(start, now)
-    return build_history(period, buckets, samples, events, now, TZ)
+    if period == "custom":
+        if not start or not end:
+            raise HTTPException(
+                status_code=400,
+                detail="Per un intervallo personalizzato servono start ed end (YYYY-MM-DD)",
+            )
+        try:
+            start_date = date.fromisoformat(start)
+            end_date = date.fromisoformat(end)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=400,
+                detail="Formato data non valido, usa YYYY-MM-DD",
+            ) from exc
+        if end_date < start_date:
+            raise HTTPException(
+                status_code=400,
+                detail="La data finale deve essere successiva a quella iniziale",
+            )
+        buckets = make_custom_buckets(start_date, end_date, now, TZ)
+    else:
+        buckets = make_buckets(period, now, TZ)
+
+    range_start = buckets[0].start if buckets else now
+    range_end = min(buckets[-1].end, now) if buckets else now
+    samples = db.get_samples_between(range_start, range_end)
+    events = db.get_events_between(range_start, range_end)
+    return build_history(
+        period, buckets, samples, events, now, TZ, end=range_end
+    )
 
 
 @app.get("/api/daily")

@@ -138,6 +138,7 @@ Endpoint JSON:
 | `GET /api/events?limit=100` | Ultimi eventi di accensione. |
 | `GET /api/samples?limit=100` | Ultimi campionamenti climatici. |
 | `GET /api/history?period=day` | Serie aggregata per i grafici. Periodi: `hour`, `day`, `week`, `month`, `year`. |
+| `GET /api/history?period=custom&start=YYYY-MM-DD&end=YYYY-MM-DD` | Serie aggregata su un intervallo di date scelto. |
 | `GET /api/daily?days=14` | Aggregazione giornaliera classica (1-90 giorni). |
 | `GET /api/diagnostics` | Dati diagnostici sui campi Vaillant rilevati e ultimo snapshot completo. |
 | `GET /api/snapshots?limit=20` | Snapshot completi salvati, dal più recente. |

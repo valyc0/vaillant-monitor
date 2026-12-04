@@ -141,6 +141,27 @@
         border-color: var(--brand);
         color: white;
     }
+    .toolbar .range-custom {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+        margin-left: auto;
+    }
+    .toolbar input[type="date"] {
+        border: 1px solid var(--line);
+        background: var(--card);
+        color: var(--text);
+        border-radius: 8px;
+        padding: 5px 8px;
+        font-size: .85rem;
+        font-family: inherit;
+    }
+    .toolbar input[type="date"]:focus-visible {
+        outline: 2px solid var(--brand);
+        outline-offset: 1px;
+    }
+    .range-sep { color: var(--muted); font-size: .85rem; }
     .chart-card {
         position: relative;
         background: var(--card);
@@ -235,6 +256,9 @@
         .card { padding: 14px; }
         .value { font-size: 1.4rem; }
         .toolbar button { flex: 1 1 auto; }
+        .toolbar .range-custom { margin-left: 0; width: 100%; }
+        .toolbar .range-custom input[type="date"] { flex: 1 1 0; min-width: 0; }
+        .toolbar .range-custom button { flex: 1 1 auto; }
         .chart-card { padding: 12px; }
         th, td { padding: 9px 10px; font-size: .88rem; }
     }
@@ -295,6 +319,12 @@
         <button data-range="week">Settimana</button>
         <button data-range="month">Mese</button>
         <button data-range="year">Anno</button>
+        <span class="range-custom">
+            <input type="date" id="range-from" aria-label="Data iniziale">
+            <span class="range-sep">→</span>
+            <input type="date" id="range-to" aria-label="Data finale">
+            <button id="range-apply" type="button">Applica</button>
+        </span>
     </div>
     <div class="chart-card">
         <div class="chart-head">
@@ -370,9 +400,28 @@
 <script>
 const SVG_NS = "http://www.w3.org/2000/svg";
 let historyPeriod = "day";
+let customFrom = null;
+let customTo = null;
 let lastHistory = null;
 let resizeTimer = null;
 let quotaResetAt = null;
+
+const rangeFromInput = document.getElementById("range-from");
+const rangeToInput = document.getElementById("range-to");
+const rangeApplyButton = document.getElementById("range-apply");
+
+function toInputDate(date) {
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, "0");
+    const day = String(date.getDate()).padStart(2, "0");
+    return year + "-" + month + "-" + day;
+}
+
+const todayInput = new Date();
+const weekAgoInput = new Date();
+weekAgoInput.setDate(todayInput.getDate() - 6);
+rangeFromInput.value = toInputDate(weekAgoInput);
+rangeToInput.value = toInputDate(todayInput);
 
 const THEME_KEY = "vaillant-theme";
 const themeToggle = document.getElementById("theme-toggle");
@@ -909,7 +958,12 @@ function renderHistory(data) {
 }
 
 async function loadHistory() {
-    const data = await getJson("/api/history?period=" + historyPeriod);
+    let url = "/api/history?period=" + encodeURIComponent(historyPeriod);
+    if (historyPeriod === "custom") {
+        url += "&start=" + encodeURIComponent(customFrom) +
+            "&end=" + encodeURIComponent(customTo);
+    }
+    const data = await getJson(url);
     renderHistory(data);
 }
 
@@ -953,12 +1007,38 @@ document.querySelectorAll("[data-range]").forEach(button => {
         historyPeriod = button.dataset.range;
         document.querySelectorAll("[data-range]").forEach(item => item.classList.remove("active"));
         button.classList.add("active");
+        rangeApplyButton.classList.remove("active");
         try {
             await loadHistory();
         } catch (e) {
             document.getElementById("history-title").textContent = "Errore nel caricamento del grafico";
         }
     });
+});
+
+rangeApplyButton.addEventListener("click", async () => {
+    const from = rangeFromInput.value;
+    const to = rangeToInput.value;
+    if (!from || !to) {
+        document.getElementById("history-title").textContent =
+            "Seleziona entrambe le date dell'intervallo";
+        return;
+    }
+    if (from > to) {
+        document.getElementById("history-title").textContent =
+            "La data finale deve essere successiva a quella iniziale";
+        return;
+    }
+    customFrom = from;
+    customTo = to;
+    historyPeriod = "custom";
+    document.querySelectorAll("[data-range]").forEach(item => item.classList.remove("active"));
+    rangeApplyButton.classList.add("active");
+    try {
+        await loadHistory();
+    } catch (e) {
+        document.getElementById("history-title").textContent = "Errore nel caricamento del grafico";
+    }
 });
 
 window.addEventListener("resize", () => {

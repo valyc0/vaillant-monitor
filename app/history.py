@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from bisect import bisect_right
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from app.timeutil import UTC, from_iso, local_day_bounds, to_iso
@@ -37,6 +37,12 @@ RANGES = {
         "duration": None,
         "step": None,
         "label": "%m/%Y",
+    },
+    "custom": {
+        "title": "Intervallo personalizzato",
+        "duration": None,
+        "step": None,
+        "label": "%d/%m/%Y",
     },
 }
 
@@ -107,6 +113,82 @@ def _day_buckets(now: datetime, tz: ZoneInfo) -> list[Bucket]:
     return buckets
 
 
+def _custom_month_buckets(
+    start: datetime, end: datetime, tz: ZoneInfo
+) -> list[Bucket]:
+    local_start = start.astimezone(tz)
+    local_end = end.astimezone(tz)
+    index = local_start.year * 12 + (local_start.month - 1)
+    last_index = local_end.year * 12 + (local_end.month - 1)
+    buckets: list[Bucket] = []
+    while index <= last_index:
+        year, month_index = divmod(index, 12)
+        month = month_index + 1
+        month_start = datetime(year, month, 1, tzinfo=tz)
+        if month == 12:
+            month_end = datetime(year + 1, 1, 1, tzinfo=tz)
+        else:
+            month_end = datetime(year, month + 1, 1, tzinfo=tz)
+        bucket_start = max(month_start.astimezone(UTC), start)
+        bucket_end = min(month_end.astimezone(UTC), end)
+        if bucket_end > bucket_start:
+            buckets.append(
+                Bucket(
+                    start=bucket_start,
+                    end=bucket_end,
+                    label=month_start.strftime("%m/%Y"),
+                )
+            )
+        index += 1
+    return buckets
+
+
+def make_custom_buckets(
+    start_date: date, end_date: date, now: datetime, tz: ZoneInfo
+) -> list[Bucket]:
+    start, _ = local_day_bounds(start_date, tz)
+    _, end = local_day_bounds(end_date, tz)
+    end = min(end - timedelta(seconds=1), now)
+    if end <= start:
+        return []
+
+    span = end - start
+    if span <= timedelta(hours=6):
+        step = timedelta(minutes=5)
+        label_format = "%H:%M"
+    elif span <= timedelta(days=2):
+        step = timedelta(minutes=30)
+        label_format = "%H:%M"
+    elif span <= timedelta(days=8):
+        step = timedelta(hours=1)
+        label_format = "%d/%m %H:%M"
+    elif span <= timedelta(days=32):
+        step = timedelta(hours=6)
+        label_format = "%d/%m %H:%M"
+    elif span <= timedelta(days=180):
+        step = timedelta(days=1)
+        label_format = "%d/%m"
+    elif span <= timedelta(days=730):
+        step = timedelta(days=7)
+        label_format = "%d/%m"
+    else:
+        return _custom_month_buckets(start, end, tz)
+
+    buckets: list[Bucket] = []
+    cursor = start
+    while cursor < end:
+        bucket_end = min(cursor + step, end)
+        buckets.append(
+            Bucket(
+                start=cursor,
+                end=bucket_end,
+                label=cursor.astimezone(tz).strftime(label_format),
+            )
+        )
+        cursor = bucket_end
+    return buckets
+
+
 def make_buckets(period: str, now: datetime, tz: ZoneInfo) -> list[Bucket]:
     period = normalize_range(period)
     if period == "year":
@@ -140,7 +222,7 @@ def _range_label(value: datetime, period: str, tz: ZoneInfo) -> str:
     local = value.astimezone(tz)
     if period == "year":
         return local.strftime("%m/%Y")
-    if period == "month":
+    if period in ("month", "custom"):
         return local.strftime("%d/%m/%Y")
     return local.strftime("%d/%m %H:%M")
 
@@ -152,16 +234,18 @@ def build_history(
     events: list[dict],
     now: datetime,
     tz: ZoneInfo,
+    end: datetime | None = None,
 ) -> dict:
     period = normalize_range(period)
+    end = end or now
     if not buckets:
         return {
             "period": period,
             "title": RANGES[period]["title"],
             "from": None,
-            "to": to_iso(now),
+            "to": to_iso(end),
             "from_local": None,
-            "to_local": _range_label(now, period, tz),
+            "to_local": _range_label(end, period, tz),
             "points": [],
             "totals": {"seconds": 0, "starts": 0},
             "indoor_min": None,
@@ -179,7 +263,7 @@ def build_history(
             sampled_at = from_iso(sample["sampled_at"])
         except (KeyError, TypeError, ValueError):
             continue
-        if sampled_at < buckets[0].start or sampled_at > now:
+        if sampled_at < buckets[0].start or sampled_at > end:
             continue
         index = bisect_right(starts, sampled_at.timestamp()) - 1
         if index < 0 or index >= len(buckets):
@@ -211,7 +295,7 @@ def build_history(
         try:
             event_start = from_iso(event["started_at"])
             event_end = (
-                from_iso(event["ended_at"]) if event.get("ended_at") else now
+                from_iso(event["ended_at"]) if event.get("ended_at") else end
             )
         except (KeyError, TypeError, ValueError):
             continue
@@ -249,9 +333,9 @@ def build_history(
         "period": period,
         "title": RANGES[period]["title"],
         "from": to_iso(buckets[0].start),
-        "to": to_iso(now),
+        "to": to_iso(end),
         "from_local": _range_label(buckets[0].start, period, tz),
-        "to_local": _range_label(now, period, tz),
+        "to_local": _range_label(end, period, tz),
         "points": points,
         "totals": {
             "seconds": sum(point["burner_seconds"] for point in points),
