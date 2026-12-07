@@ -8,13 +8,18 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 
 from app.config import load_settings
 from app.database import Database
-from app.history import build_history, make_buckets, make_custom_buckets
+from app.history import (
+    Bucket,
+    build_history,
+    make_buckets,
+    make_custom_buckets,
+)
 from app.timeutil import UTC, format_local, from_iso, local_day_bounds, to_iso
 from app.vaillant import (
     BurnerDetectionError,
@@ -361,25 +366,13 @@ async def summary():
     }
 
 
-@app.get("/api/events")
-async def events(limit: int = Query(default=100, ge=1, le=2000)):
-    return [serialize_event(event) for event in db.get_events(limit)]
+PERIOD_PATTERN = "^(hour|day|week|month|year|custom)$"
 
 
-@app.get("/api/samples")
-async def samples(limit: int = Query(default=100, ge=1, le=5000)):
-    return [serialize_sample(sample) for sample in db.get_samples(limit)]
-
-
-@app.get("/api/history")
-async def history(
-    period: str = Query(
-        default="day", pattern="^(hour|day|week|month|year|custom)$"
-    ),
-    start: str | None = Query(default=None),
-    end: str | None = Query(default=None),
-):
-    now = utc_now()
+def resolve_range(
+    period: str, start: str | None, end: str | None, now: datetime
+) -> tuple[list[Bucket], datetime, datetime]:
+    """Translate a dashboard filter into chart buckets and UTC bounds."""
     if period == "custom":
         if not start or not end:
             raise HTTPException(
@@ -405,6 +398,61 @@ async def history(
 
     range_start = buckets[0].start if buckets else now
     range_end = min(buckets[-1].end, now) if buckets else now
+    return buckets, range_start, range_end
+
+
+def table_range(
+    period: str | None, start: str | None, end: str | None
+) -> tuple[datetime | None, datetime | None]:
+    """Bounds for the tables; without a period nothing is filtered."""
+    if period is None:
+        return None, None
+    buckets, range_start, range_end = resolve_range(
+        period, start, end, utc_now()
+    )
+    if not buckets:  # intervallo nel futuro: nessun risultato
+        range_start = range_end = datetime.max.replace(tzinfo=UTC)
+    return range_start, range_end
+
+
+@app.get("/api/events")
+async def events(
+    response: Response,
+    limit: int = Query(default=100, ge=1, le=2000),
+    page: int = Query(default=1, ge=1, le=1_000_000),
+    period: str | None = Query(default=None, pattern=PERIOD_PATTERN),
+    start: str | None = Query(default=None),
+    end: str | None = Query(default=None),
+):
+    since, until = table_range(period, start, end)
+    response.headers["X-Total-Count"] = str(db.count_events(since, until))
+    rows = db.get_events(limit, (page - 1) * limit, since, until)
+    return [serialize_event(event) for event in rows]
+
+
+@app.get("/api/samples")
+async def samples(
+    response: Response,
+    limit: int = Query(default=100, ge=1, le=5000),
+    page: int = Query(default=1, ge=1, le=1_000_000),
+    period: str | None = Query(default=None, pattern=PERIOD_PATTERN),
+    start: str | None = Query(default=None),
+    end: str | None = Query(default=None),
+):
+    since, until = table_range(period, start, end)
+    response.headers["X-Total-Count"] = str(db.count_samples(since, until))
+    rows = db.get_samples(limit, (page - 1) * limit, since, until)
+    return [serialize_sample(sample) for sample in rows]
+
+
+@app.get("/api/history")
+async def history(
+    period: str = Query(default="day", pattern=PERIOD_PATTERN),
+    start: str | None = Query(default=None),
+    end: str | None = Query(default=None),
+):
+    now = utc_now()
+    buckets, range_start, range_end = resolve_range(period, start, end, now)
     samples = db.get_samples_between(range_start, range_end)
     events = db.get_events_between(range_start, range_end)
     return build_history(

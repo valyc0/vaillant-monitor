@@ -240,3 +240,35 @@ def test_samples_table_migration(tmp_path):
     assert len(samples) == 2
     assert samples[1]["outdoor_temperature"] is None
     assert samples[0]["outdoor_temperature"] == 3.0
+
+
+def test_samples_filtered_and_paginated(tmp_path):
+    db = make_db(tmp_path)
+    start = datetime(2026, 12, 6, 0, 0, tzinfo=UTC)
+    for hours in (-1, 1, 2, 3, 25):
+        db.record_sample(False, start + timedelta(hours=hours), "derived", [])
+
+    end = start + timedelta(days=1)
+    assert db.count_samples(start, end) == 3
+    first = db.get_samples(2, 0, start, end)
+    second = db.get_samples(2, 2, start, end)
+    assert [row["sampled_at"][11:13] for row in first + second] == [
+        "03",
+        "02",
+        "01",
+    ]
+
+
+def test_events_filtered_and_paginated(tmp_path):
+    db = make_db(tmp_path)
+    start = datetime(2026, 12, 6, 0, 0, tzinfo=UTC)
+    # Prima del periodo, a cavallo della mezzanotte, dentro, dopo.
+    for minutes in (-120, -5, 60, 1500):
+        db.update_state(True, start + timedelta(minutes=minutes))
+        db.update_state(False, start + timedelta(minutes=minutes + 10))
+
+    end = start + timedelta(days=1)
+    assert db.count_events() == 4
+    assert db.count_events(start, end) == 2
+    assert db.get_events(1, 0, start, end)[0]["started_at"][11:16] == "01:00"
+    assert db.get_events(1, 1, start, end)[0]["started_at"][11:16] == "23:55"

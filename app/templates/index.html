@@ -236,6 +236,27 @@
     .pill { font-size: .75rem; padding: 2px 8px; border-radius: 999px; background: var(--pill-bg); color: var(--brand-dark); }
     .pill.live { background: #e7f6ee; color: var(--ok); }
     .empty { color: var(--muted); text-align: center; padding: 28px; }
+    .pager {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin-top: 8px;
+        color: var(--muted);
+        font-size: .82rem;
+    }
+    .pager button {
+        border: 1px solid var(--line);
+        background: var(--card);
+        color: var(--text);
+        border-radius: 8px;
+        padding: 6px 12px;
+        margin-left: 4px;
+        cursor: pointer;
+        font-size: .85rem;
+    }
+    .pager button:disabled { opacity: .4; cursor: default; }
     details { margin-top: 22px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
     summary { cursor: pointer; font-weight: 600; }
     pre {
@@ -363,10 +384,17 @@
                 </tr>
             </thead>
             <tbody id="events">
-                <tr><td colspan="3" class="empty">Nessun evento registrato</td></tr>
+                <tr><td colspan="3" class="empty">Nessun evento nel periodo</td></tr>
             </tbody>
         </table>
     </div>
+    <nav class="pager" id="events-pager" aria-label="Pagine delle accensioni">
+        <span class="pager-info"></span>
+        <span>
+            <button type="button" data-step="-1" disabled>‹ Precedenti</button>
+            <button type="button" data-step="1" disabled>Successivi ›</button>
+        </span>
+    </nav>
 
     <h2>Ultimi campionamenti</h2>
     <div class="table-wrap">
@@ -381,10 +409,17 @@
                 </tr>
             </thead>
             <tbody id="samples">
-                <tr><td colspan="5" class="empty">Nessun campionamento</td></tr>
+                <tr><td colspan="5" class="empty">Nessun campionamento nel periodo</td></tr>
             </tbody>
         </table>
     </div>
+    <nav class="pager" id="samples-pager" aria-label="Pagine dei campionamenti">
+        <span class="pager-info"></span>
+        <span>
+            <button type="button" data-step="-1" disabled>‹ Precedenti</button>
+            <button type="button" data-step="1" disabled>Successivi ›</button>
+        </span>
+    </nav>
 
     <p><small id="updated"></small></p>
 
@@ -571,7 +606,7 @@ function renderClimate(status) {
 function renderSamples(rows) {
     const tbody = document.getElementById("samples");
     if (!rows.length) {
-        tbody.innerHTML = "<tr><td colspan='5' class='empty'>Nessun campionamento</td></tr>";
+        tbody.innerHTML = "<tr><td colspan='5' class='empty'>Nessun campionamento nel periodo</td></tr>";
         return;
     }
     tbody.innerHTML = rows.map(row => {
@@ -589,7 +624,7 @@ function renderSamples(rows) {
 function renderEvents(rows) {
     const tbody = document.getElementById("events");
     if (!rows.length) {
-        tbody.innerHTML = "<tr><td colspan='3' class='empty'>Nessun evento registrato</td></tr>";
+        tbody.innerHTML = "<tr><td colspan='3' class='empty'>Nessun evento nel periodo</td></tr>";
         return;
     }
     tbody.innerHTML = rows.map(row => {
@@ -957,24 +992,85 @@ function renderHistory(data) {
     renderIgnitionChart(data);
 }
 
-async function loadHistory() {
-    let url = "/api/history?period=" + encodeURIComponent(historyPeriod);
+function filterQuery() {
+    let query = "period=" + encodeURIComponent(historyPeriod);
     if (historyPeriod === "custom") {
-        url += "&start=" + encodeURIComponent(customFrom) +
+        query += "&start=" + encodeURIComponent(customFrom) +
             "&end=" + encodeURIComponent(customTo);
     }
-    const data = await getJson(url);
+    return query;
+}
+
+async function loadHistory() {
+    const data = await getJson("/api/history?" + filterQuery());
     renderHistory(data);
 }
 
+const PAGE_SIZE = 25;
+const tables = {
+    events: { render: renderEvents, page: 1, request: 0 },
+    samples: { render: renderSamples, page: 1, request: 0 }
+};
+
+async function loadTable(name) {
+    const table = tables[name];
+    const request = ++table.request;
+    const response = await fetch("/api/" + name + "?" + filterQuery() +
+        "&limit=" + PAGE_SIZE + "&page=" + table.page, { cache: "no-store" });
+    if (!response.ok) throw new Error("HTTP " + response.status);
+    const rows = await response.json();
+    // Scarta le risposte superate da un cambio di filtro o di pagina.
+    if (request !== table.request) return;
+
+    const total = Number(response.headers.get("X-Total-Count"));
+    const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+    if (table.page > pages) {
+        table.page = pages;
+        return loadTable(name);
+    }
+
+    table.render(rows);
+    const pager = document.getElementById(name + "-pager");
+    pager.querySelector(".pager-info").textContent =
+        "Pagina " + table.page + " di " + pages + " · " + total + " risultati";
+    pager.querySelector("[data-step='-1']").disabled = table.page <= 1;
+    pager.querySelector("[data-step='1']").disabled = table.page >= pages;
+}
+
+function loadTables() {
+    return Promise.all(Object.keys(tables).map(loadTable));
+}
+
+async function applyFilter() {
+    Object.values(tables).forEach(table => { table.page = 1; });
+    try {
+        await Promise.all([loadHistory(), loadTables()]);
+    } catch (e) {
+        document.getElementById("history-title").textContent = "Errore nel caricamento dei dati";
+    }
+}
+
+Object.keys(tables).forEach(name => {
+    document.querySelectorAll("#" + name + "-pager [data-step]").forEach(button => {
+        button.addEventListener("click", async () => {
+            tables[name].page += Number(button.dataset.step);
+            try {
+                await loadTable(name);
+            } catch (e) {
+                document.querySelector("#" + name + "-pager .pager-info").textContent =
+                    "Errore nel caricamento della pagina";
+            }
+        });
+    });
+});
+
 async function refresh() {
     try {
-        const [summary, status, events, samples, diagnostics] = await Promise.all([
+        const [summary, status, diagnostics] = await Promise.all([
             getJson("/api/summary"),
             getJson("/api/status"),
-            getJson("/api/events?limit=100"),
-            getJson("/api/samples?limit=100"),
-            getJson("/api/diagnostics")
+            getJson("/api/diagnostics"),
+            loadTables()
         ]);
 
         document.getElementById("starts").textContent = summary.starts_today;
@@ -987,8 +1083,6 @@ async function refresh() {
 
         setStatus(status);
         renderClimate(status);
-        renderEvents(events);
-        renderSamples(samples);
 
         document.getElementById("updated").textContent =
             "Aggiornato: " + new Date().toLocaleTimeString("it-IT");
@@ -1003,20 +1097,16 @@ async function refresh() {
 }
 
 document.querySelectorAll("[data-range]").forEach(button => {
-    button.addEventListener("click", async () => {
+    button.addEventListener("click", () => {
         historyPeriod = button.dataset.range;
         document.querySelectorAll("[data-range]").forEach(item => item.classList.remove("active"));
         button.classList.add("active");
         rangeApplyButton.classList.remove("active");
-        try {
-            await loadHistory();
-        } catch (e) {
-            document.getElementById("history-title").textContent = "Errore nel caricamento del grafico";
-        }
+        applyFilter();
     });
 });
 
-rangeApplyButton.addEventListener("click", async () => {
+rangeApplyButton.addEventListener("click", () => {
     const from = rangeFromInput.value;
     const to = rangeToInput.value;
     if (!from || !to) {
@@ -1034,11 +1124,7 @@ rangeApplyButton.addEventListener("click", async () => {
     historyPeriod = "custom";
     document.querySelectorAll("[data-range]").forEach(item => item.classList.remove("active"));
     rangeApplyButton.classList.add("active");
-    try {
-        await loadHistory();
-    } catch (e) {
-        document.getElementById("history-title").textContent = "Errore nel caricamento del grafico";
-    }
+    applyFilter();
 });
 
 window.addEventListener("resize", () => {

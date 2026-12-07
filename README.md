@@ -135,8 +135,8 @@ Endpoint JSON:
 | --- | --- |
 | `GET /api/status` | Stato corrente, ultimo controllo, strategia, clima e avvisi. |
 | `GET /api/summary` | Riepilogo di oggi: accensioni, secondi totali, media, stato attuale. |
-| `GET /api/events?limit=100` | Ultimi eventi di accensione. |
-| `GET /api/samples?limit=100` | Ultimi campionamenti climatici. |
+| `GET /api/events?limit=100&page=1` | Eventi di accensione, dal più recente. Accetta `period`, `start`, `end` come `/api/history`; il totale è nell'header `X-Total-Count`. |
+| `GET /api/samples?limit=100&page=1` | Campionamenti climatici, con gli stessi filtri e paginazione degli eventi. |
 | `GET /api/history?period=day` | Serie aggregata per i grafici. Periodi: `hour`, `day`, `week`, `month`, `year`. |
 | `GET /api/history?period=custom&start=YYYY-MM-DD&end=YYYY-MM-DD` | Serie aggregata su un intervallo di date scelto. |
 | `GET /api/daily?days=14` | Aggregazione giornaliera classica (1-90 giorni). |

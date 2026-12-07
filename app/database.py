@@ -206,15 +206,34 @@ class Database:
                 ),
             )
 
-    def get_samples(self, limit: int = 200) -> list[dict]:
+    @staticmethod
+    def _samples_filter(
+        start: datetime | None, end: datetime | None
+    ) -> tuple[str, tuple]:
+        if start is None or end is None:
+            return "", ()
+        return (
+            "WHERE sampled_at >= ? AND sampled_at <= ?",
+            (to_iso(start), to_iso(end)),
+        )
+
+    def get_samples(
+        self,
+        limit: int = 200,
+        offset: int = 0,
+        start: datetime | None = None,
+        end: datetime | None = None,
+    ) -> list[dict]:
+        where, params = self._samples_filter(start, end)
         with self.connect() as db:
             rows = db.execute(
-                """
+                f"""
                 SELECT * FROM samples
-                ORDER BY sampled_at DESC
-                LIMIT ?
+                {where}
+                ORDER BY sampled_at DESC, id DESC
+                LIMIT ? OFFSET ?
                 """,
-                (limit,),
+                (*params, limit, offset),
             ).fetchall()
             return [dict(row) for row in rows]
 
@@ -231,9 +250,14 @@ class Database:
             ).fetchall()
             return [dict(row) for row in rows]
 
-    def count_samples(self) -> int:
+    def count_samples(
+        self, start: datetime | None = None, end: datetime | None = None
+    ) -> int:
+        where, params = self._samples_filter(start, end)
         with self.connect() as db:
-            row = db.execute("SELECT COUNT(*) AS count FROM samples").fetchone()
+            row = db.execute(
+                f"SELECT COUNT(*) AS count FROM samples {where}", params
+            ).fetchone()
             return int(row["count"])
 
     def record_snapshot(
@@ -456,30 +480,54 @@ class Database:
                     db, latest["id"], latest["started_at"], checked_at
                 )
 
-    def get_events(self, limit: int = 100) -> list[dict]:
+    @staticmethod
+    def _events_filter(
+        start: datetime | None, end: datetime | None
+    ) -> tuple[str, tuple]:
+        """Match events overlapping the interval, open events included."""
+        if start is None or end is None:
+            return "", ()
+        return (
+            "WHERE started_at < ? AND (ended_at IS NULL OR ended_at > ?)",
+            (to_iso(end), to_iso(start)),
+        )
+
+    def get_events(
+        self,
+        limit: int = 100,
+        offset: int = 0,
+        start: datetime | None = None,
+        end: datetime | None = None,
+    ) -> list[dict]:
+        where, params = self._events_filter(start, end)
         with self.connect() as db:
             rows = db.execute(
-                """
+                f"""
                 SELECT * FROM events
-                ORDER BY started_at DESC
-                LIMIT ?
+                {where}
+                ORDER BY started_at DESC, id DESC
+                LIMIT ? OFFSET ?
                 """,
-                (limit,),
+                (*params, limit, offset),
             ).fetchall()
             return [dict(row) for row in rows]
 
+    def count_events(
+        self, start: datetime | None = None, end: datetime | None = None
+    ) -> int:
+        where, params = self._events_filter(start, end)
+        with self.connect() as db:
+            row = db.execute(
+                f"SELECT COUNT(*) AS count FROM events {where}", params
+            ).fetchone()
+            return int(row["count"])
+
     def get_events_between(self, start: datetime, end: datetime) -> list[dict]:
-        start_iso = to_iso(start)
-        end_iso = to_iso(end)
+        where, params = self._events_filter(start, end)
         with self.connect() as db:
             rows = db.execute(
-                """
-                SELECT * FROM events
-                WHERE started_at < ?
-                  AND (ended_at IS NULL OR ended_at > ?)
-                ORDER BY started_at ASC
-                """,
-                (end_iso, start_iso),
+                f"SELECT * FROM events {where} ORDER BY started_at ASC",
+                params,
             ).fetchall()
             return [dict(row) for row in rows]
 
